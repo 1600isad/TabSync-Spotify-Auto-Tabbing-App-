@@ -7,7 +7,7 @@ Live website demo link: https://web-production-e301ab.up.railway.app/
 
 Log in with your Spotify account
 Play any song on Spotify
-TabSync detects what's playing and automatically fetches a Songsterr tab link and generates an AI chord chart for the song
+TabSync detects what's playing and links you to it on Songsterr. Ask for an AI chord chart if you want one
 Use the AI tools to rate the song's difficulty, get a gear/tone breakdown, or get practice tips
 Chat with the AI assistant to ask questions about the tab, chords, or technique
 
@@ -95,7 +95,9 @@ spotify-tab-app/
 
 ## Features
 Auto-detects currently playing Spotify song (polls every 5 seconds)
-Opens a Songsterr search for the song
+Opens a Songsterr search for the song, or the exact tab once you save its link
+AI is optional: switch it off in the header, and chord charts are only written when you ask
+Saved tab links and chord charts stay in your browser, so repeat songs need no AI call
 AI difficulty rating
 AI chord chart and tone breakdown
 AI practice tips

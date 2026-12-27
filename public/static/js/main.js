@@ -12,6 +12,20 @@ let polling      = false;
 
 const sameSong = (a, b) => a && b && a.title === b.title && a.artist === b.artist;
 
+// Saved in this browser, per song: { "title::artist": { tabUrl, chords } }
+const store = {
+  key: (track) => `${track.title}::${track.artist}`.toLowerCase(),
+  all() {
+    try { return JSON.parse(localStorage.getItem("songs")) || {}; } catch { return {}; }
+  },
+  get(track) { return this.all()[this.key(track)] || {}; },
+  set(track, changes) {
+    const songs = this.all();
+    songs[this.key(track)] = { ...songs[this.key(track)], ...changes };
+    localStorage.setItem("songs", JSON.stringify(songs));
+  },
+};
+
 async function api(url, body) {
   const res = await fetch(url, body && {
     method: "POST",
@@ -68,8 +82,8 @@ function startSong(track) {
   closeAiOutput();
   renderTrack(track);
 
-  if ($("auto-open-toggle").checked) openTab(track.tab_url);
-  loadChords(track);
+  if ($("auto-open-toggle").checked) openTab(tabUrl(track));
+  showChords(store.get(track).chords || "");
 }
 
 function showIdle() {
@@ -93,10 +107,53 @@ function renderTrack(track) {
   $("track-title").textContent  = track.title;
   $("track-artist").textContent = track.artist;
   $("track-album").textContent  = track.album;
-  $("tab-source-link").href     = track.tab_url;
+  renderTabLink(track);
 }
 
 const songQuery = (track) => new URLSearchParams({ title: track.title, artist: track.artist });
+
+// ── Tab link ─────────────────────────────────────────────────
+
+const tabUrl = (track) => store.get(track).tabUrl || track.tab_url;
+
+function renderTabLink(track) {
+  const saved = Boolean(store.get(track).tabUrl);
+  $("tab-source-link").href = tabUrl(track);
+  $("tab-source-link").textContent = saved ? "Open saved tab ↗" : "Find tab on Songsterr ↗";
+  $("tab-link-form").classList.toggle("hidden", saved);
+  $("tab-link-forget").classList.toggle("hidden", !saved);
+  $("tab-link-input").value = "";
+}
+
+// Only accept real Songsterr links, since we open these automatically
+function parseTabLink(text) {
+  try {
+    const url = new URL(text.trim());
+    const isSongsterr = /^(www\.)?songsterr\.com$/.test(url.hostname);
+    return url.protocol === "https:" && isSongsterr && url.pathname.startsWith("/a/") ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+$("tab-link-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!currentTrack) return;
+  const url = parseTabLink($("tab-link-input").value);
+  if (!url) {
+    showNotice("That isn't a Songsterr tab link. Open the tab on Songsterr and copy the address from your browser.");
+    return;
+  }
+  showNotice("");
+  store.set(currentTrack, { tabUrl: url });
+  renderTabLink(currentTrack);
+});
+
+$("tab-link-forget").addEventListener("click", () => {
+  if (!currentTrack) return;
+  store.set(currentTrack, { tabUrl: undefined });
+  renderTabLink(currentTrack);
+});
 
 // Always reuses one Songsterr window instead of piling up new ones
 function openTab(url) {
@@ -104,26 +161,29 @@ function openTab(url) {
   showNotice(win ? "" : "Your browser blocked the tab from opening. Allow pop-ups for this site to use auto-open.");
 }
 
+// ── Chords (AI, only when asked, then saved) ─────────────────
+
+function showChords(content, error = "") {
+  currentTab.content = content;
+  $("tab-text").textContent = content;
+  $("tab-error-text").textContent = error;
+  $("tab-loading").classList.add("hidden");
+  $("chord-prompt").classList.toggle("hidden", Boolean(content));
+}
+
 async function loadChords(track) {
-  $("tab-text").textContent = "";
-  $("tab-error").classList.add("hidden");
+  $("chord-prompt").classList.add("hidden");
   $("tab-loading").classList.remove("hidden");
 
   let content = "";
   try {
     content = (await api(`/api/chords?${songQuery(track)}`)).content;
+    store.set(track, { chords: content });
   } catch (err) {
     console.error("Chord error:", err);
   }
-  if (currentTrack !== track) return;
-
-  currentTab.content = content;
-  $("tab-loading").classList.add("hidden");
-  $("tab-text").textContent = content;
-  if (!content) {
-    $("tab-error-text").textContent = "Couldn't get an AI chord chart. The Songsterr link above still works.";
-    $("tab-error").classList.remove("hidden");
-  }
+  if (currentTrack !== track) return;   // song changed while we waited
+  showChords(content, content ? "" : "Couldn't get an AI chord chart. Try again in a bit.");
 }
 
 // ── AI Actions ───────────────────────────────────────────────
@@ -218,11 +278,20 @@ function appendChatMsg(role, text) {
 
 // ── Start ────────────────────────────────────────────────────
 
+const aiToggle = $("ai-toggle");
+function setAi(on) {
+  aiToggle.checked = on;
+  document.body.classList.toggle("ai-off", !on);
+  localStorage.setItem("ai", on ? "1" : "0");
+}
+aiToggle.addEventListener("change", () => setAi(aiToggle.checked));
+setAi(localStorage.getItem("ai") !== "0");
+
 const autoOpen = $("auto-open-toggle");
 autoOpen.checked = localStorage.getItem("autoOpen") === "1";
 autoOpen.addEventListener("change", () => {
   localStorage.setItem("autoOpen", autoOpen.checked ? "1" : "0");
-  if (autoOpen.checked && currentTrack) openTab(currentTrack.tab_url);
+  if (autoOpen.checked && currentTrack) openTab(tabUrl(currentTrack));
 });
 
 document.addEventListener("visibilitychange", pollNowPlaying);

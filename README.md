@@ -1,7 +1,6 @@
 # 🎸 TabSync — Spotify Guitar Tab App
 Why I even made this because im too lazy to pull up the tabs if i forgot them every time im playing along to a song on spotify so this will see the song im playing along to on guitar and will auto pull up the guitar tabs on songsterr (I wish they had their own public API since it only allows to go to the search rather than actual tab so you have to do an extra click). Also added an ai assistant to help with tone or technique tips on the fly if i forget those as well which is pretty cool.
-*Currently OpenAI API calls are not working on demo due to me only having a free plan on railway which doesnt allow for the calls to work unless i spend money great, it does work though locally i promise
-Live website demo link: https://web-production-e301ab.up.railway.app/
+Live website: https://tab-sync-spotify-auto-tabbing-app.vercel.app/
 
 ## How It Works
 
@@ -80,12 +79,15 @@ pip install pytest && pytest
 spotify-tab-app/
 ├── app.py              # Flask routes
 ├── spotify_client.py   # Spotify auth + now playing
+├── songsterr.py        # Songsterr sign-in + exact tab links
 ├── tab_scraper.py      # Songsterr search links + AI chord charts
 ├── ai_assistant.py     # OpenAI features
 ├── config.py           # Environment config
 ├── templates/
 │   ├── index.html      # Main app UI
-│   └── login.html      # Login page
+│   ├── login.html      # Login page
+│   ├── waiting.html    # Shown in the tab window until a song starts
+│   └── base.html       # Shared page shell
 ├── public/static/
 │   ├── css/style.css
 │   └── js/main.js
@@ -96,7 +98,10 @@ spotify-tab-app/
 ## Features
 Auto-detects currently playing Spotify song (polls every 5 seconds)
 Opens a Songsterr search for the song, or the exact tab once you save its link
-AI is optional: switch it off in the header, and chord charts are only written when you ask
+Connect a Songsterr account in Settings to go straight to the exact tab (uses their official MCP server)
+Settings for auto-open, song notifications, keeping the screen on, tab site, chart size and theme
+Your own tuning and notes for every song, plus a recent songs list
+AI is optional: switch it off in Settings, and chord charts are only written when you ask
 Saved tab links and chord charts stay in your browser, so repeat songs need no AI call
 AI difficulty rating
 AI chord chart and tone breakdown

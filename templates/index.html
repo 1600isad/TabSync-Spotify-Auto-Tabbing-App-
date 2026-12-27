@@ -1,115 +1,169 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>TabSync</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}"/>
-  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;600&display=swap" rel="stylesheet"/>
-</head>
-<body>
+{% extends "base.html" %}
+{% block body %}
+<header class="topbar">
+  <span class="wordmark">TabSync</span>
+  <nav>
+    <button class="text-button" id="open-settings">Settings</button>
+    <a class="text-button" href="/logout">Log out</a>
+  </nav>
+</header>
 
-  <!-- Header -->
-  <header class="header">
-    <div class="header-logo">TabSync</div>
-    <div class="header-actions">
-      <label class="toggle-label">
-        <input type="checkbox" id="ai-toggle"/>
-        <span>AI assistant</span>
-      </label>
-      <label class="toggle-label">
-        <input type="checkbox" id="auto-open-toggle"/>
-        <span>Auto-open tabs</span>
-      </label>
-      <a href="/logout" class="btn-logout">Logout</a>
+<p id="notice" class="notice" role="status" hidden></p>
+
+<main class="page">
+  <section id="idle" class="idle">
+    <h1>Nothing playing</h1>
+    <p>Start a song on Spotify and its tab will show up here.</p>
+  </section>
+
+  <article id="song" hidden>
+    <header class="song">
+      <img id="album-art" alt="" class="album-art"/>
+      <div class="song-info">
+        <h1 id="track-title"></h1>
+        <p id="track-artist" class="artist"></p>
+        <p id="track-album" class="album"></p>
+        <div class="song-actions">
+          <a id="tab-link" class="button primary" target="tabsync-songsterr"></a>
+          <button id="edit-link" class="text-button"></button>
+        </div>
+      </div>
+    </header>
+
+    <div id="blocked" class="callout" hidden>
+      <p><strong>Your browser stopped the tab from opening.</strong> Browsers block this until you allow pop-ups for this site. Look for the blocked pop-up icon in the address bar and choose "Always allow".</p>
+      <button id="blocked-open" class="button">Open tab now</button>
     </div>
-  </header>
 
-  <div id="notice" class="notice hidden"></div>
-
-  <!-- Main Layout -->
-  <main class="app-layout">
-
-    <!-- Left Panel: Now Playing -->
-    <aside class="panel panel-left">
-      <div id="idle-state" class="idle-state">
-        <div class="idle-icon"></div>
-        <p>Play something on Spotify<br/>to get started</p>
+    <form id="link-form" class="link-form" hidden>
+      <label for="link-input">Exact tab link for this song</label>
+      <div class="row">
+        <input id="link-input" type="text" placeholder="https://www.songsterr.com/a/..." autocomplete="off"/>
+        <button class="button">Save</button>
       </div>
+      <p id="link-error" class="error" role="alert"></p>
+    </form>
 
-      <div id="now-playing" class="now-playing hidden">
-        <img id="album-art" src="" alt="Album Art" class="album-art"/>
-        <div class="track-info">
-          <div id="track-title" class="track-title"></div>
-          <div id="track-artist" class="track-artist"></div>
-          <div id="track-album" class="track-album"></div>
-        </div>
-
-        <!-- AI Buttons -->
-        <div class="ai-section ai-only">
-          <p class="ai-label">✦ AI Tools</p>
-          <button class="btn-ai" onclick="aiAction('difficulty')">Rate Difficulty</button>
-          <button class="btn-ai" onclick="aiAction('simplify')">Tone Recreation</button>
-          <button class="btn-ai" onclick="aiAction('tips')">Practice Tips</button>
-        </div>
-
-        <!-- AI Output -->
-        <div id="ai-output" class="ai-output ai-only hidden">
-          <div class="ai-output-header">
-            <span id="ai-output-label"></span>
-            <button onclick="closeAiOutput()" class="ai-close">✕</button>
-          </div>
-          <div id="ai-output-text"></div>
-        </div>
-      </div>
-    </aside>
-
-    <!-- Right Panel: Tab Display -->
-    <section class="panel panel-right">
-      <div id="tab-idle" class="tab-idle">
-        <p>Tabs will appear here automatically</p>
-      </div>
-
-      <div id="tab-content" class="hidden">
-        <a id="tab-source-link" href="#" target="tabsync-songsterr" class="btn-tab"></a>
-
-        <form id="tab-link-form" class="tab-link-form">
-          <input id="tab-link-input" type="text" aria-label="Songsterr tab link" placeholder="Paste this song's Songsterr tab link to save it"/>
-          <button class="btn-ai">Save</button>
-        </form>
-        <button id="tab-link-forget" class="link-button">Forget saved tab</button>
-
-        <div class="ai-only chord-section">
-          <span class="tab-badge">AI Chord Chart</span>
-          <div id="tab-loading" class="tab-loading hidden">
-            <div class="spinner"></div>
-            <p>Writing chord chart...</p>
-          </div>
-          <div id="chord-prompt">
-            <p id="tab-error-text" class="tab-error"></p>
-            <button class="btn-ai" onclick="loadChords(currentTrack)">Get chords and tuning</button>
-          </div>
-          <pre id="tab-text" class="tab-text"></pre>
-        </div>
+    <section class="block">
+      <h2>Your notes</h2>
+      <div class="notes">
+        <label for="tuning">Tuning</label>
+        <input id="tuning" type="text" list="tunings" placeholder="E A D G B E" autocomplete="off"/>
+        <datalist id="tunings">
+          <option value="E A D G B E">Standard</option>
+          <option value="Eb Ab Db Gb Bb Eb">Half step down</option>
+          <option value="D G C F A D">Whole step down</option>
+          <option value="D A D G B E">Drop D</option>
+          <option value="C# G# C# F# A# D#">Drop C#</option>
+          <option value="C G C F A D">Drop C</option>
+          <option value="B E A D G B E">7-string standard</option>
+          <option value="A E A D G B E">7-string drop A</option>
+          <option value="D A D G A D">DADGAD</option>
+          <option value="D G D G B D">Open G</option>
+        </datalist>
+        <label for="notes">Notes</label>
+        <textarea id="notes" rows="3" placeholder="Chords, capo, the part you keep messing up"></textarea>
       </div>
     </section>
 
-  </main>
+    <section class="block ai-only">
+      <h2>Chords and tuning <span class="hint">Written by AI, so check it against the tab</span></h2>
+      <pre id="chords" class="chords" hidden></pre>
+      <p id="chords-status" role="status"></p>
+      <button id="get-chords" class="button">Write a chord chart</button>
+    </section>
 
-  <!-- AI Chat -->
-  <div id="chat-panel" class="chat-panel ai-only hidden">
-    <div class="chat-header">
-      <span>💬 Ask about this tab</span>
-      <button onclick="toggleChat()" class="ai-close">✕</button>
-    </div>
-    <div id="chat-messages" class="chat-messages"></div>
-    <div class="chat-input-row">
-      <input id="chat-input" type="text" placeholder="What key is this in?" onkeydown="if(event.key==='Enter') sendChat()"/>
-      <button onclick="sendChat()" class="btn-send">Send</button>
-    </div>
+    <section class="block ai-only">
+      <h2>Ask about this song</h2>
+      <div id="chat" class="chat" aria-live="polite"></div>
+      <div class="suggestions">
+        <button class="button" data-tool="difficulty">How hard is it?</button>
+        <button class="button" data-tool="simplify">Match the tone</button>
+        <button class="button" data-tool="tips">Practice tips</button>
+      </div>
+      <form id="chat-form" class="row">
+        <input id="chat-input" type="text" aria-label="Your question" placeholder="What key is this in?" autocomplete="off"/>
+        <button class="button">Ask</button>
+      </form>
+    </section>
+  </article>
+
+  <aside id="recent" class="recent" hidden>
+    <h2>Recent songs</h2>
+    <ul id="recent-list"></ul>
+  </aside>
+</main>
+
+<dialog id="settings" class="settings" aria-labelledby="settings-title">
+  <header>
+    <h2 id="settings-title">Settings</h2>
+    <button id="close-settings" class="text-button">Done</button>
+  </header>
+
+  <h3>Tabs</h3>
+  <label class="setting">
+    <span>Open tabs automatically<small>Loads each new song's tab in one browser tab</small></span>
+    <input type="checkbox" data-setting="autoOpen"/>
+  </label>
+  <label class="setting">
+    <span>Notify me when the song changes<small>Click the notification to open the tab</small></span>
+    <input type="checkbox" data-setting="notify"/>
+  </label>
+  <label class="setting">
+    <span>Search for tabs on</span>
+    <select data-setting="source">
+      <option value="songsterr">Songsterr</option>
+      <option value="ultimateguitar">Ultimate Guitar</option>
+    </select>
+  </label>
+  {% if songsterr_available %}
+  <div class="setting" id="songsterr-account" data-connected="{{ 1 if songsterr_connected else 0 }}">
+    <span>Songsterr account<small>Connect it to go straight to the exact tab instead of a search page</small></span>
+    {% if songsterr_connected %}
+    <button class="button" id="songsterr-disconnect">Disconnect</button>
+    {% else %}
+    <a class="button" href="/songsterr/connect">Connect</a>
+    {% endif %}
   </div>
-  <button class="chat-fab ai-only" onclick="toggleChat()">💬</button>
+  {% endif %}
 
-  <script src="{{ url_for('static', filename='js/main.js') }}"></script>
-</body>
-</html>
+  <h3>Playing along</h3>
+  <label class="setting">
+    <span>Keep the screen on<small>While TabSync is the tab you're looking at</small></span>
+    <input type="checkbox" data-setting="wakeLock"/>
+  </label>
+  <label class="setting">
+    <span>Chord chart size</span>
+    <select data-setting="chordSize">
+      <option value="small">Small</option>
+      <option value="medium">Medium</option>
+      <option value="large">Large</option>
+    </select>
+  </label>
+  <label class="setting">
+    <span>AI assistant<small>Chord charts, tips and questions</small></span>
+    <input type="checkbox" data-setting="ai"/>
+  </label>
+
+  <h3>Display</h3>
+  <label class="setting">
+    <span>Theme</span>
+    <select data-setting="theme">
+      <option value="system">Match my device</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+  </label>
+  <label class="setting">
+    <span>Show recent songs</span>
+    <input type="checkbox" data-setting="recent"/>
+  </label>
+  <div class="setting">
+    <span>Saved songs<small>Notes, tab links and charts live only in this browser</small></span>
+    <button class="button" id="clear-songs">Clear all</button>
+  </div>
+  <p class="shortcuts">Shortcuts: <kbd>O</kbd> opens the tab, <kbd>S</kbd> opens settings.</p>
+</dialog>
+
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+{% endblock %}

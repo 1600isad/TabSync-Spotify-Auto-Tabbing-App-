@@ -6,35 +6,48 @@
   <symbol id="i-library" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></symbol>
   <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M8 16L18 6M10 6h8v8"/></symbol>
+  <symbol id="i-chords" viewBox="0 0 24 24"><path d="M5 5h14M5 5v15M9.7 5v15M14.3 5v15M19 5v15M5 10h14M5 15h14"/></symbol>
+  <symbol id="i-level" viewBox="0 0 24 24"><path d="M5 20v-5M12 20V10M19 20V4"/></symbol>
+  <symbol id="i-tone" viewBox="0 0 24 24"><circle cx="12" cy="13" r="7"/><path d="M12 13l3-4"/></symbol>
+  <symbol id="i-tips" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
   <symbol id="i-details" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM9 9h6M9 13h6"/></symbol>
 </svg>
 
 <nav class="sidebar" id="sidebar" aria-label="Songs">
-  <div class="sidebar-head">TabSync</div>
+  <div class="wordmark">TabSync</div>
+  <form class="search" id="search-form" role="search">
+    <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+    <input id="library-search" type="search" placeholder="Search your songs" aria-label="Search your songs"/>
+  </form>
   <div class="sidebar-scroll">
+    <h2>Menu</h2>
     <button class="nav-item" id="nav-playing"><svg class="icon" aria-hidden="true"><use href="#i-note"/></svg><span>Now playing</span></button>
     <button class="nav-item" id="nav-library"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg><span>Library</span></button>
+    <button class="nav-item" id="open-settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span>Settings</span></button>
     <div id="recent">
       <h2>Recent songs</h2>
       <ul id="recent-list"></ul>
     </div>
   </div>
-  <div class="sidebar-foot">
-    <span id="auto-status"></span>
-    <button class="icon-button" id="open-settings" aria-label="Settings" title="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
-    <a class="icon-button" href="/logout" aria-label="Log out" title="Log out"><svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg></a>
-  </div>
+  <a class="nav-item log-out" href="/logout"><svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg><span>Log out</span></a>
 </nav>
 
 <div class="scrim" id="scrim"></div>
 
 <main class="main">
   <header class="topbar">
-    <button class="icon-button only-narrow" id="toggle-nav" aria-label="Songs"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
-    <h1 id="view-title">Now playing</h1>
-    <span id="view-subtitle" class="view-subtitle"></span>
-    <button class="icon-button only-medium" id="toggle-details" aria-label="Song details" title="Song details"><svg class="icon" aria-hidden="true"><use href="#i-details"/></svg></button>
+    <button class="icon-button only-narrow" id="toggle-nav" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
+    <button class="icon-button back" id="back" aria-label="Back to library"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button>
+    <div class="crumbs">
+      <span id="crumb-root"></span>
+      <span id="crumb-next" class="crumb-next"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg><span id="crumb-song"></span></span>
+    </div>
+    <button class="icon-button only-medium" id="toggle-details" aria-label="Tuning and notes" title="Tuning and notes"><svg class="icon" aria-hidden="true"><use href="#i-details"/></svg></button>
   </header>
 
   <p id="notice" class="notice" role="status" hidden></p>
@@ -47,45 +60,49 @@
     <div class="banner idle-banner">
       {% include "_fretboard.html" %}
       <div class="banner-text">
-        <h2>Nothing playing yet</h2>
+        <h1>Nothing playing yet</h1>
         <p>Start a song on Spotify and its tab will show up here.</p>
       </div>
     </div>
   </section>
 
   <section id="library" class="library" hidden>
-    <input id="library-search" type="search" placeholder="Search your songs" aria-label="Search your songs"/>
-    <ul id="library-list" class="cards"></ul>
+    <h1>Your songs</h1>
+    <ul id="library-list" class="rows"></ul>
     <p id="library-empty" class="muted" hidden></p>
   </section>
 
   <div id="song" class="song" hidden>
     <div class="center">
       <div class="center-scroll" id="center-scroll">
-        <div class="banner song-banner">
-          <img id="banner-art" class="banner-art" alt=""/>
+        <div class="hero">
           <img id="album-art" class="album-art" alt=""/>
-          <div class="banner-text">
-            <h2 id="track-title"></h2>
-            <p id="track-artist"></p>
-            <a id="tab-link" class="button light" target="tabsync-songsterr"></a>
+          <div class="hero-text">
+            <p id="track-status" class="status"></p>
+            <h1 id="track-title"></h1>
+            <p id="track-artist" class="muted"></p>
+            <div class="hero-actions">
+              <a id="tab-link" class="button primary" target="tabsync-songsterr"></a>
+              <span id="link-status" class="muted"></span>
+            </div>
           </div>
         </div>
 
-        <div class="ai-only">
+        <section class="ai-only assistant">
+          <h2>Ask about this song</h2>
           <div id="thread" class="thread" aria-live="polite"></div>
-          <div id="tools" class="tools">
-            <button data-tool="chords"><strong>Chords and tuning</strong><span>Key, capo, tuning and the progression</span></button>
-            <button data-tool="difficulty"><strong>How hard is it?</strong><span>Level and how long it takes to learn</span></button>
-            <button data-tool="tone"><strong>Match the tone</strong><span>Guitar, amp, pedals and settings</span></button>
-            <button data-tool="tips"><strong>Practice tips</strong><span>Three things to work on first</span></button>
+          <div id="tools" class="rows tools">
+            <button data-tool="chords"><svg class="icon" aria-hidden="true"><use href="#i-chords"/></svg><strong>Chords and tuning</strong><span>Key, capo and progression</span></button>
+            <button data-tool="difficulty"><svg class="icon" aria-hidden="true"><use href="#i-level"/></svg><strong>How hard is it?</strong><span>Level and time to learn</span></button>
+            <button data-tool="tone"><svg class="icon" aria-hidden="true"><use href="#i-tone"/></svg><strong>Match the tone</strong><span>Guitar, amp and pedals</span></button>
+            <button data-tool="tips"><svg class="icon" aria-hidden="true"><use href="#i-tips"/></svg><strong>Practice tips</strong><span>Three things to work on</span></button>
           </div>
-        </div>
+          <form id="ask-form" class="composer">
+            <input id="ask-input" type="text" aria-label="Your question" autocomplete="off"/>
+            <button class="button">Ask</button>
+          </form>
+        </section>
       </div>
-      <form id="ask-form" class="composer ai-only">
-        <input id="ask-input" type="text" aria-label="Your question" autocomplete="off"/>
-        <button class="button primary">Ask</button>
-      </form>
     </div>
 
     <aside class="details" id="details" aria-label="Song details">
@@ -107,7 +124,6 @@
       <textarea id="notes" rows="7" aria-label="Your notes" placeholder="Chords, capo, the part you keep messing up"></textarea>
 
       <h2>Tab link</h2>
-      <p id="link-status" class="muted"></p>
       <form id="link-form">
         <input id="link-input" type="text" aria-label="Exact tab link" placeholder="Paste the exact tab link" autocomplete="off"/>
         <p id="link-error" class="error" role="alert"></p>
@@ -115,6 +131,15 @@
       </form>
       <button id="link-remove" class="button">Remove saved link</button>
     </aside>
+  </div>
+
+  <div id="player" class="player" hidden>
+    <button id="player-song" class="player-song" aria-label="Go to the song that's playing">
+      <img id="player-art" alt=""/>
+      <span><strong id="player-title"></strong><small id="player-artist"></small></span>
+    </button>
+    <label class="player-auto"><span>Auto-open</span><input type="checkbox" role="switch" id="player-auto"/></label>
+    <a id="player-open" class="round-button" target="tabsync-songsterr" aria-label="Open tab" title="Open tab"><svg class="icon" aria-hidden="true"><use href="#i-open"/></svg></a>
   </div>
 </main>
 

@@ -171,8 +171,10 @@ function show(name, track) {
   $("library").hidden = view !== "library";
   $("song").hidden = !viewed;
   $("toggle-details").hidden = !viewed;
-  $("view-title").textContent = view === "library" ? "Library" : viewed ? viewed.title : "Now playing";
-  $("view-subtitle").textContent = viewed ? [viewed.artist, viewed.album].filter(Boolean).join(", ") : "";
+  $("back").hidden = view !== "song";
+  $("crumb-root").textContent = view === "playing" ? "Now playing" : "Library";
+  $("crumb-next").hidden = !viewed;
+  $("crumb-song").textContent = viewed ? viewed.title : "";
   document.body.classList.remove("nav-open", "details-open");
 
   if (view === "library") renderLibrary();
@@ -181,12 +183,13 @@ function show(name, track) {
 }
 
 function renderSong(changed) {
-  for (const id of ["album-art", "banner-art"]) {
-    $(id).hidden = !viewed.album_art;
-    if (viewed.album_art) $(id).src = viewed.album_art;
-  }
+  $("album-art").hidden = !viewed.album_art;
+  if (viewed.album_art) $("album-art").src = viewed.album_art;
+  const live = view === "playing";
+  $("track-status").classList.toggle("live", live);
+  $("track-status").textContent = live ? "Playing on Spotify" : `Last played ${shortDate(viewed.playedAt)}`;
   $("track-title").textContent  = viewed.title;
-  $("track-artist").textContent = viewed.artist;
+  $("track-artist").textContent = [viewed.artist, viewed.album].filter(Boolean).join(", ");
   $("ask-input").placeholder = `Ask about ${viewed.title}`;
   renderTabLink();
   if (!changed) return;
@@ -201,11 +204,25 @@ function renderSong(changed) {
   $("center-scroll").scrollTop = 0;
 }
 
+const shortDate = (time) => new Date(time).toLocaleDateString([], { month: "short", day: "numeric" });
+
+// The bar at the bottom always shows what Spotify is playing, whatever page you're on
+function renderPlayer() {
+  $("player").hidden = !playing;
+  $("player-auto").checked = settings.autoOpen;
+  if (!playing) return;
+  $("player-art").hidden = !playing.album_art;
+  if (playing.album_art) $("player-art").src = playing.album_art;
+  $("player-title").textContent  = playing.title;
+  $("player-artist").textContent = playing.artist;
+  $("player-open").href = tabUrl(playing);
+}
+
 function renderSidebar() {
+  renderPlayer();
   const current = (el, on) => on ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current");
   current($("nav-playing"), view === "playing");
   current($("nav-library"), view === "library");
-  $("auto-status").textContent = settings.autoOpen ? "Auto-open is on" : "Auto-open is off";
 
   const now = playing && songKey(playing);
   const songs = allSongs().filter((song) => songKey(song) !== now).slice(0, 15);
@@ -227,25 +244,35 @@ function renderLibrary() {
   const query = $("library-search").value.trim().toLowerCase();
   const all = allSongs();
   const songs = all.filter((song) => `${song.title} ${song.artist} ${song.tuning || ""}`.toLowerCase().includes(query));
-  $("library-search").hidden = !all.length;
   $("library-empty").hidden = songs.length > 0;
   $("library-empty").textContent = all.length ? "No songs match that." : "Songs you play on Spotify are saved here with your notes and tabs.";
   $("library-list").replaceChildren(...songs.map((song) => {
-    const card = make("button", "card");
-    const text = make("div");
-    text.append(make("strong", "", song.title), make("span", "", song.artist));
-    if (song.tuning) text.append(make("span", "", song.tuning));
-    card.append(artwork(song), text);
-    card.addEventListener("click", () => show("song", song));
+    const row = make("button");
+    const text = make("span", "row-title");
+    text.append(make("strong", "", song.title), make("small", "", song.artist));
+    row.append(artwork(song), text, make("span", "row-tuning", song.tuning || ""), make("span", "", shortDate(song.playedAt)));
+    row.addEventListener("click", () => show("song", song));
     const item = make("li");
-    item.append(card);
+    item.append(row);
     return item;
   }));
 }
 
 $("nav-playing").addEventListener("click", () => show("playing"));
 $("nav-library").addEventListener("click", () => show("library"));
-$("library-search").addEventListener("input", renderLibrary);
+$("back").addEventListener("click", () => show("library"));
+$("player-song").addEventListener("click", () => show("playing"));
+$("library-search").addEventListener("input", () => {
+  // Typing takes you to the results, but keeps the menu open on phones until you press enter
+  const menuOpen = document.body.classList.contains("nav-open");
+  if (view !== "library") show("library");
+  else renderLibrary();
+  document.body.classList.toggle("nav-open", menuOpen);
+});
+$("search-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  show("library");
+});
 $("toggle-nav").addEventListener("click", () => document.body.classList.toggle("nav-open"));
 $("toggle-details").addEventListener("click", () => document.body.classList.toggle("details-open"));
 $("scrim").addEventListener("click", () => document.body.classList.remove("nav-open", "details-open"));
@@ -290,6 +317,7 @@ async function findTab(track) {
     }
     await lookups.get(key);
     if (viewed && songKey(viewed) === key) renderTabLink();
+    renderPlayer();
   }
   return tabUrl(track);
 }
@@ -299,9 +327,9 @@ function renderTabLink() {
   const { tabUrl: own, foundUrl } = saved(viewed);
   $("tab-link").href = tabUrl(viewed);
   $("tab-link").textContent = exactUrl(viewed) ? "Open tab" : `Search ${site}`;
-  $("link-status").textContent = own ? "Opens the link you saved."
-    : foundUrl && settings.source === "songsterr" ? "Opens the exact tab Songsterr found."
-    : `Opens a ${site} search. Paste the exact tab link to skip that next time.`;
+  $("link-status").textContent = own ? "Your saved link"
+    : foundUrl && settings.source === "songsterr" ? "Exact tab found" : "";
+  if (playing) $("player-open").href = tabUrl(playing);
   $("link-form").hidden = Boolean(own);
   $("link-remove").hidden = !own;
 }
@@ -406,6 +434,12 @@ $("tab-link").addEventListener("click", (event) => {
   openByHand(viewed, tabUrl(viewed));
   tabWindow?.focus();
 });
+$("player-open").addEventListener("click", (event) => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault();
+  openByHand(playing, tabUrl(playing));
+  tabWindow?.focus();
+});
 $("blocked-open").addEventListener("click", () => {
   openByHand(playing, tabUrl(playing));
   tabWindow?.focus();
@@ -441,7 +475,6 @@ function threadFor(track) {
 function renderMessage(message) {
   const fromUser = message.role === "user";
   const el = make("article", "message");
-  el.append(make("div", `avatar ${message.role}`, fromUser ? "You" : "Tab"));
   const body = make("div");
   const head = make("header");
   const time = make("time", "", new Date(message.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }));
@@ -614,7 +647,14 @@ document.querySelectorAll("[data-setting]").forEach((input) => {
   input.addEventListener("change", () => changeSetting(name, isToggle ? input.checked : input.value));
 });
 
-$("open-settings").addEventListener("click", () => $("settings").showModal());
+$("player-auto").addEventListener("change", (event) => {
+  document.querySelector('[data-setting="autoOpen"]').checked = event.target.checked;
+  changeSetting("autoOpen", event.target.checked);
+});
+$("open-settings").addEventListener("click", () => {
+  document.body.classList.remove("nav-open");
+  $("settings").showModal();
+});
 $("close-settings").addEventListener("click", () => $("settings").close());
 $("settings").addEventListener("click", (event) => {
   if (event.target === $("settings")) $("settings").close();   // clicked outside the panel

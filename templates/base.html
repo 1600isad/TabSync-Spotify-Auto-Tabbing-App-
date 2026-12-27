@@ -8,11 +8,12 @@
   <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet"/>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}"/>
   <script>
-    // Set the theme before first paint so the page doesn't flash
-    try {
-      const theme = (JSON.parse(localStorage.getItem("settings")) || {}).theme;
-      if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-    } catch {}
+    // Runs before first paint so the page doesn't flash the wrong theme
+    function applyTheme(theme) {
+      const light = theme === "light" || (theme === "system" && matchMedia("(prefers-color-scheme: light)").matches);
+      document.documentElement.dataset.theme = light ? "light" : "dark";
+    }
+    try { applyTheme((JSON.parse(localStorage.getItem("settings")) || {}).theme); } catch { applyTheme("dark"); }
   </script>
 </head>
 <body class="{% block body_class %}{% endblock %}">

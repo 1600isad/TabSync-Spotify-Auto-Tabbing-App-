@@ -1,97 +1,121 @@
 {% extends "base.html" %}
+{% block body_class %}app{% endblock %}
 {% block body %}
-<header class="topbar">
-  <span class="wordmark">TabSync</span>
-  <nav>
-    <button class="text-button" id="open-settings">Settings</button>
-    <a class="text-button" href="/logout">Log out</a>
-  </nav>
-</header>
+<svg hidden>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></symbol>
+  <symbol id="i-library" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-details" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM9 9h6M9 13h6"/></symbol>
+</svg>
 
-<p id="notice" class="notice" role="status" hidden></p>
+<nav class="sidebar" id="sidebar" aria-label="Songs">
+  <div class="sidebar-head">TabSync</div>
+  <div class="sidebar-scroll">
+    <button class="nav-item" id="nav-playing"><svg class="icon" aria-hidden="true"><use href="#i-note"/></svg><span>Now playing</span></button>
+    <button class="nav-item" id="nav-library"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg><span>Library</span></button>
+    <div id="recent">
+      <h2>Recent songs</h2>
+      <ul id="recent-list"></ul>
+    </div>
+  </div>
+  <div class="sidebar-foot">
+    <span id="auto-status"></span>
+    <button class="icon-button" id="open-settings" aria-label="Settings" title="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
+    <a class="icon-button" href="/logout" aria-label="Log out" title="Log out"><svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg></a>
+  </div>
+</nav>
 
-<main class="page">
+<div class="scrim" id="scrim"></div>
+
+<main class="main">
+  <header class="topbar">
+    <button class="icon-button only-narrow" id="toggle-nav" aria-label="Songs"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
+    <h1 id="view-title">Now playing</h1>
+    <span id="view-subtitle" class="view-subtitle"></span>
+    <button class="icon-button only-medium" id="toggle-details" aria-label="Song details" title="Song details"><svg class="icon" aria-hidden="true"><use href="#i-details"/></svg></button>
+  </header>
+
+  <p id="notice" class="notice" role="status" hidden></p>
+  <div id="blocked" class="notice" hidden>
+    <p><strong>Your browser stopped the tab from opening.</strong> Click the blocked pop-up icon in the address bar and choose "Always allow" to fix this for good.</p>
+    <button id="blocked-open" class="button primary">Open tab now</button>
+  </div>
+
   <section id="idle" class="idle">
-    <h1>Nothing playing</h1>
-    <p>Start a song on Spotify and its tab will show up here.</p>
+    <div class="banner idle-banner">
+      {% include "_fretboard.html" %}
+      <div class="banner-text">
+        <h2>Nothing playing yet</h2>
+        <p>Start a song on Spotify and its tab will show up here.</p>
+      </div>
+    </div>
   </section>
 
-  <article id="song" hidden>
-    <header class="song">
-      <img id="album-art" alt="" class="album-art"/>
-      <div class="song-info">
-        <h1 id="track-title"></h1>
-        <p id="track-artist" class="artist"></p>
-        <p id="track-album" class="album"></p>
-        <div class="song-actions">
-          <a id="tab-link" class="button primary" target="tabsync-songsterr"></a>
-          <button id="edit-link" class="text-button"></button>
+  <section id="library" class="library" hidden>
+    <input id="library-search" type="search" placeholder="Search your songs" aria-label="Search your songs"/>
+    <ul id="library-list" class="cards"></ul>
+    <p id="library-empty" class="muted" hidden></p>
+  </section>
+
+  <div id="song" class="song" hidden>
+    <div class="center">
+      <div class="center-scroll" id="center-scroll">
+        <div class="banner song-banner">
+          <img id="banner-art" class="banner-art" alt=""/>
+          <img id="album-art" class="album-art" alt=""/>
+          <div class="banner-text">
+            <h2 id="track-title"></h2>
+            <p id="track-artist"></p>
+            <a id="tab-link" class="button light" target="tabsync-songsterr"></a>
+          </div>
+        </div>
+
+        <div class="ai-only">
+          <div id="thread" class="thread" aria-live="polite"></div>
+          <div id="tools" class="tools">
+            <button data-tool="chords"><strong>Chords and tuning</strong><span>Key, capo, tuning and the progression</span></button>
+            <button data-tool="difficulty"><strong>How hard is it?</strong><span>Level and how long it takes to learn</span></button>
+            <button data-tool="tone"><strong>Match the tone</strong><span>Guitar, amp, pedals and settings</span></button>
+            <button data-tool="tips"><strong>Practice tips</strong><span>Three things to work on first</span></button>
+          </div>
         </div>
       </div>
-    </header>
-
-    <div id="blocked" class="callout" hidden>
-      <p><strong>Your browser stopped the tab from opening.</strong> Browsers block this until you allow pop-ups for this site. Look for the blocked pop-up icon in the address bar and choose "Always allow".</p>
-      <button id="blocked-open" class="button">Open tab now</button>
+      <form id="ask-form" class="composer ai-only">
+        <input id="ask-input" type="text" aria-label="Your question" autocomplete="off"/>
+        <button class="button primary">Ask</button>
+      </form>
     </div>
 
-    <form id="link-form" class="link-form" hidden>
-      <label for="link-input">Exact tab link for this song</label>
-      <div class="row">
-        <input id="link-input" type="text" placeholder="https://www.songsterr.com/a/..." autocomplete="off"/>
-        <button class="button">Save</button>
-      </div>
-      <p id="link-error" class="error" role="alert"></p>
-    </form>
-
-    <section class="block">
+    <aside class="details" id="details" aria-label="Song details">
+      <h2>Tuning</h2>
+      <input id="tuning" type="text" list="tunings" aria-label="Tuning" placeholder="E A D G B E" autocomplete="off"/>
+      <datalist id="tunings">
+        <option value="E A D G B E">Standard</option>
+        <option value="Eb Ab Db Gb Bb Eb">Half step down</option>
+        <option value="D G C F A D">Whole step down</option>
+        <option value="D A D G B E">Drop D</option>
+        <option value="C# G# C# F# A# D#">Drop C#</option>
+        <option value="C G C F A D">Drop C</option>
+        <option value="B E A D G B E">7-string standard</option>
+        <option value="A E A D G B E">7-string drop A</option>
+        <option value="D A D G A D">DADGAD</option>
+        <option value="D G D G B D">Open G</option>
+      </datalist>
       <h2>Your notes</h2>
-      <div class="notes">
-        <label for="tuning">Tuning</label>
-        <input id="tuning" type="text" list="tunings" placeholder="E A D G B E" autocomplete="off"/>
-        <datalist id="tunings">
-          <option value="E A D G B E">Standard</option>
-          <option value="Eb Ab Db Gb Bb Eb">Half step down</option>
-          <option value="D G C F A D">Whole step down</option>
-          <option value="D A D G B E">Drop D</option>
-          <option value="C# G# C# F# A# D#">Drop C#</option>
-          <option value="C G C F A D">Drop C</option>
-          <option value="B E A D G B E">7-string standard</option>
-          <option value="A E A D G B E">7-string drop A</option>
-          <option value="D A D G A D">DADGAD</option>
-          <option value="D G D G B D">Open G</option>
-        </datalist>
-        <label for="notes">Notes</label>
-        <textarea id="notes" rows="3" placeholder="Chords, capo, the part you keep messing up"></textarea>
-      </div>
-    </section>
+      <textarea id="notes" rows="7" aria-label="Your notes" placeholder="Chords, capo, the part you keep messing up"></textarea>
 
-    <section class="block ai-only">
-      <h2>Chords and tuning <span class="hint">Written by AI, so check it against the tab</span></h2>
-      <pre id="chords" class="chords" hidden></pre>
-      <p id="chords-status" role="status"></p>
-      <button id="get-chords" class="button">Write a chord chart</button>
-    </section>
-
-    <section class="block ai-only">
-      <h2>Ask about this song</h2>
-      <div id="chat" class="chat" aria-live="polite"></div>
-      <div class="suggestions">
-        <button class="button" data-tool="difficulty">How hard is it?</button>
-        <button class="button" data-tool="simplify">Match the tone</button>
-        <button class="button" data-tool="tips">Practice tips</button>
-      </div>
-      <form id="chat-form" class="row">
-        <input id="chat-input" type="text" aria-label="Your question" placeholder="What key is this in?" autocomplete="off"/>
-        <button class="button">Ask</button>
+      <h2>Tab link</h2>
+      <p id="link-status" class="muted"></p>
+      <form id="link-form">
+        <input id="link-input" type="text" aria-label="Exact tab link" placeholder="Paste the exact tab link" autocomplete="off"/>
+        <p id="link-error" class="error" role="alert"></p>
+        <button class="button">Save link</button>
       </form>
-    </section>
-  </article>
-
-  <aside id="recent" class="recent" hidden>
-    <h2>Recent songs</h2>
-    <ul id="recent-list"></ul>
-  </aside>
+      <button id="link-remove" class="button">Remove saved link</button>
+    </aside>
+  </div>
 </main>
 
 <dialog id="settings" class="settings" aria-labelledby="settings-title">
@@ -127,42 +151,48 @@
   </div>
   {% endif %}
 
+  <h3>AI assistant</h3>
+  <label class="setting">
+    <span>AI assistant<small>Finds chords and tuning, and answers questions</small></span>
+    <input type="checkbox" data-setting="ai"/>
+  </label>
+  <label class="setting">
+    <span>Look up chords for every new song<small>Once per song, after it has played for 10 seconds</small></span>
+    <input type="checkbox" data-setting="autoLookup"/>
+  </label>
+
   <h3>Playing along</h3>
   <label class="setting">
     <span>Keep the screen on<small>While TabSync is the tab you're looking at</small></span>
     <input type="checkbox" data-setting="wakeLock"/>
   </label>
   <label class="setting">
-    <span>Chord chart size</span>
+    <span>Chord text size</span>
     <select data-setting="chordSize">
       <option value="small">Small</option>
       <option value="medium">Medium</option>
       <option value="large">Large</option>
     </select>
   </label>
-  <label class="setting">
-    <span>AI assistant<small>Chord charts, tips and questions</small></span>
-    <input type="checkbox" data-setting="ai"/>
-  </label>
 
   <h3>Display</h3>
   <label class="setting">
     <span>Theme</span>
     <select data-setting="theme">
-      <option value="system">Match my device</option>
-      <option value="light">Light</option>
       <option value="dark">Dark</option>
+      <option value="light">Light</option>
+      <option value="system">Match my device</option>
     </select>
   </label>
   <label class="setting">
-    <span>Show recent songs</span>
+    <span>Show recent songs in the sidebar</span>
     <input type="checkbox" data-setting="recent"/>
   </label>
   <div class="setting">
-    <span>Saved songs<small>Notes, tab links and charts live only in this browser</small></span>
+    <span>Saved songs<small>Notes, tab links and chats live only in this browser</small></span>
     <button class="button" id="clear-songs">Clear all</button>
   </div>
-  <p class="shortcuts">Shortcuts: <kbd>O</kbd> opens the tab, <kbd>S</kbd> opens settings.</p>
+  <p class="shortcuts">Shortcuts: <kbd>O</kbd> opens the tab, <kbd>L</kbd> opens your library, <kbd>S</kbd> opens settings.</p>
 </dialog>
 
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>

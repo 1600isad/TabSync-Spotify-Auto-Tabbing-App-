@@ -12,8 +12,8 @@ from spotipy.exceptions import SpotifyException
 import songsterr
 from config import FLASK_SECRET_KEY, IS_HOSTED
 from spotify_client import get_auth_manager, get_spotify_client, get_currently_playing
-from tab_scraper import clean_title, get_tab_url, get_chords
-from ai_assistant import get_difficulty, tone, get_practice_tips, chat_about_tab
+import ai_assistant
+from tab_links import clean_title, get_tab_url
 
 # Static files sit in public/ because Vercel serves that folder from its CDN
 app = Flask(__name__, static_folder="public/static", static_url_path="/static")
@@ -173,7 +173,7 @@ def login_required(view):
 
 @app.route("/api/now-playing")
 def now_playing():
-    """Returns the current Spotify track. Chords load separately so this stays fast."""
+    """Returns the current Spotify track. AI answers load separately so this stays fast."""
     try:
         token_info = get_valid_token()
         if not token_info:
@@ -232,47 +232,15 @@ def tab():
     return save_songsterr_token(response, fresh) if fresh is not token else response
 
 
-@app.route("/api/chords")
+@app.route("/api/ask", methods=["POST"])
 @login_required
-def chords():
-    """AI chord chart for a song (slow the first time, then cached)."""
-    song = song_args(request.args)
-    if not song:
-        return jsonify({"error": "bad_request"}), 400
-    result = get_chords(*song)
-    if not result:
-        return jsonify({"error": "ai_unavailable"}), 502
-    return jsonify({"content": result})
-
-
-def ai_response(result):
-    if not result:
-        return jsonify({"error": "ai_unavailable"}), 502
-    return jsonify({"result": result})
-
-
-AI_TOOLS = {"difficulty": get_difficulty, "simplify": tone, "tips": get_practice_tips}
-
-
-@app.route("/api/ai/<tool>", methods=["POST"])
-@login_required
-def ai_tool(tool):
-    if tool not in AI_TOOLS:
-        return jsonify({"error": "not_found"}), 404
+def ask():
+    """One endpoint for every AI feature: a ready-made tool, or a typed question."""
     data = request.get_json()
     song = song_args(data)
-    if not song:
-        return jsonify({"error": "bad_request"}), 400
-    return ai_response(AI_TOOLS[tool](str(data.get("tab") or ""), *song))
-
-
-@app.route("/api/ai/chat", methods=["POST"])
-@login_required
-def ai_chat():
-    data = request.get_json()
-    song = song_args(data)
+    tool = data.get("tool") or None
     message = str(data.get("message") or "")[:2000]
-    if not song or not message:
+    if not song or (tool not in ai_assistant.PROMPTS if tool else not message):
         return jsonify({"error": "bad_request"}), 400
 
     # Only pass on real chat turns, never a client-supplied system prompt
@@ -281,7 +249,15 @@ def ai_chat():
         for m in (data.get("history") or [])[-8:]
         if isinstance(m, dict) and m.get("role") in ("user", "assistant")
     ]
-    return ai_response(chat_about_tab(str(data.get("tab") or ""), *song, message, history))
+    try:
+        return jsonify(ai_assistant.ask(
+            clean_title(song[0]), song[1], tool, message,
+            notes=str(data.get("notes") or "")[:2000],
+            history=history,
+            previous_id=str(data.get("previous_id") or "")[:300] or None,
+        ))
+    except ai_assistant.AiError as e:
+        return jsonify({"error": f"ai_{e.code}"}), 502
 
 
 # ─── Run ─────────────────────────────────────────────────────────────────────

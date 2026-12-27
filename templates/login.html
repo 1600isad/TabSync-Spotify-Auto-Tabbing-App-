@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block title %}TabSync: log in{% endblock %}
-{% block body_class %}centered{% endblock %}
+{% block body_class %}cover{% endblock %}
 {% block body %}
-<main class="centered-box">
+{% include "_fretboard.html" %}
+<main class="cover-box">
   <h1>TabSync</h1>
   <p>Play a song on Spotify and its guitar tab opens by itself.</p>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}

@@ -8,20 +8,32 @@ function readJson(key) {
   try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; }
 }
 
+function writeJson(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    showNotice("This browser is out of space for saved songs. Clear some in Settings.");
+  }
+}
+
 const DEFAULTS = {
-  autoOpen:  localStorage.getItem("autoOpen") === "1",   // carried over from the old toggles
-  ai:        localStorage.getItem("ai") !== "0",
-  notify:    false,
-  source:    "songsterr",
-  wakeLock:  false,
-  chordSize: "medium",
-  theme:     "system",
-  recent:    true,
+  autoOpen:   localStorage.getItem("autoOpen") === "1",   // carried over from the old toggles
+  ai:         localStorage.getItem("ai") !== "0",
+  autoLookup: false,
+  notify:     false,
+  source:     "songsterr",
+  wakeLock:   false,
+  chordSize:  "medium",
+  theme:      "dark",
+  recent:     true,
 };
 const settings = { ...DEFAULTS, ...readJson("settings") };
 
-// Per song: { title, artist, tabUrl, foundUrl, chords, tuning, notes, playedAt }
+// Per song: { title, artist, album, album_art, tab_url, tabUrl, foundUrl, tuning, notes,
+//             playedAt, thread: [{ role, text, tool, searched, at }], chatId }
 const MAX_SONGS = 500;
+const MAX_MESSAGES = 40;
+const TWO_YEARS = 2 * 365 * 24 * 3600 * 1000;   // longest Google lets us keep search answers
 const songKey = (track) => `${track.title}::${track.artist}`.toLowerCase();
 const saved   = (track) => readJson("songs")[songKey(track)] || {};
 
@@ -39,7 +51,13 @@ function save(track, changes) {
       .slice(0, extra)
       .forEach(([k]) => delete songs[k]);
   }
-  localStorage.setItem("songs", JSON.stringify(songs));
+  writeJson("songs", songs);
+}
+
+function allSongs() {
+  return Object.values(readJson("songs"))
+    .filter((song) => song.title && song.playedAt)
+    .sort((a, b) => b.playedAt - a.playedAt);
 }
 
 // ── Helpers ──────────────────────────────────────────────────
@@ -68,10 +86,28 @@ function clearNotice(kind) {
 
 const songQuery = (track) => new URLSearchParams({ title: track.title, artist: track.artist });
 
+function make(tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+function artwork(track) {
+  if (!track.album_art) return make("div", "no-art");
+  const img = make("img");
+  img.src = track.album_art;
+  img.alt = "";
+  img.loading = "lazy";
+  return img;
+}
+
 // ── Watching Spotify ─────────────────────────────────────────
 
 const POLL_MS = 5000;
-let currentTrack = null;
+let playing = null;       // what Spotify is playing
+let viewed  = null;       // the song on screen, which can be an older one
+let view    = "playing";  // "playing" follows Spotify, or "song", or "library"
 let polling = false;
 
 const timer = new Worker("/static/js/timer.js");
@@ -82,15 +118,15 @@ async function pollNowPlaying() {
   polling = true;
   let wait = POLL_MS;
   try {
-    const { playing, track } = await api("/api/now-playing");
+    const { playing: active, track } = await api("/api/now-playing");
     clearNotice("spotify");
-    if (!playing) {
-      showIdle();
+    if (!active) {
+      if (playing) stopSong();
     } else {
       // Check again right as the song ends, so the next tab is up sooner
       if (track.is_playing && track.remaining_ms) wait = Math.min(wait, track.remaining_ms + 700);
-      if (!currentTrack || songKey(currentTrack) !== songKey(track)) startSong(track);
-      if (track.is_playing) announceSong(currentTrack);
+      if (!playing || songKey(playing) !== songKey(track)) startSong(track);
+      if (track.is_playing) announceSong(playing);
     }
   } catch (err) {
     // Leave the current song on screen, it's probably just a blip
@@ -103,48 +139,127 @@ async function pollNowPlaying() {
   }
 }
 
-function showIdle() {
-  currentTrack = null;
+function stopSong() {
+  playing = null;
   document.title = "TabSync";
-  $("idle").hidden = false;
-  $("song").hidden = true;
+  $("blocked").hidden = true;
+  if (view === "playing") show("playing");
 }
 
 function startSong(track) {
-  currentTrack = track;
-  chatHistory = [];
-  save(track, { playedAt: Date.now() });
+  playing = track;
+  const { title, artist, album, album_art, tab_url } = track;
+  save(track, { title, artist, album, album_art, tab_url, playedAt: Date.now() });
+  document.title = `${title} by ${artist}`;
+  $("blocked").hidden = true;
+  if (view === "playing") show("playing");
+  else renderSidebar();
+  if (songsterrConnected) findTab(track);   // have the exact link ready before you click
+  if (settings.ai && settings.autoLookup) setTimeout(() => autoLookup(track), 10000);
+}
 
-  document.title = `${track.title} by ${track.artist}`;
-  $("idle").hidden = true;
-  $("song").hidden = false;
-  $("album-art").hidden = !track.album_art;
-  if (track.album_art) $("album-art").src = track.album_art;
-  $("track-title").textContent  = track.title;
-  $("track-artist").textContent = track.artist;
-  $("track-album").textContent  = track.album;
+// ── Views ────────────────────────────────────────────────────
 
-  const song = saved(track);
+function show(name, track) {
+  view = name;
+  const before = viewed;
+  viewed = name === "library" ? null : name === "song" ? track : playing;
+  // Opening the song that's playing is the same as following Spotify
+  if (name === "song" && playing && songKey(track) === songKey(playing)) { view = "playing"; viewed = playing; }
+
+  $("idle").hidden = view !== "playing" || Boolean(viewed);
+  $("library").hidden = view !== "library";
+  $("song").hidden = !viewed;
+  $("toggle-details").hidden = !viewed;
+  $("view-title").textContent = view === "library" ? "Library" : viewed ? viewed.title : "Now playing";
+  $("view-subtitle").textContent = viewed ? [viewed.artist, viewed.album].filter(Boolean).join(", ") : "";
+  document.body.classList.remove("nav-open", "details-open");
+
+  if (view === "library") renderLibrary();
+  if (viewed) renderSong(!before || songKey(before) !== songKey(viewed));
+  renderSidebar();
+}
+
+function renderSong(changed) {
+  for (const id of ["album-art", "banner-art"]) {
+    $(id).hidden = !viewed.album_art;
+    if (viewed.album_art) $(id).src = viewed.album_art;
+  }
+  $("track-title").textContent  = viewed.title;
+  $("track-artist").textContent = viewed.artist;
+  $("ask-input").placeholder = `Ask about ${viewed.title}`;
+  renderTabLink();
+  if (!changed) return;
+
+  const song = saved(viewed);
   $("tuning").value = song.tuning || "";
   $("notes").value  = song.notes || "";
-  $("chat").replaceChildren();
-  $("blocked").hidden = true;
-  $("link-form").hidden = true;
-  showChords(song.chords || "");
-  renderTabLink();
-  renderRecent();
+  $("link-input").value = "";
+  $("link-error").textContent = "";
+  $("ask-input").value = "";
+  renderThread();
+  $("center-scroll").scrollTop = 0;
 }
+
+function renderSidebar() {
+  const current = (el, on) => on ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current");
+  current($("nav-playing"), view === "playing");
+  current($("nav-library"), view === "library");
+  $("auto-status").textContent = settings.autoOpen ? "Auto-open is on" : "Auto-open is off";
+
+  const now = playing && songKey(playing);
+  const songs = allSongs().filter((song) => songKey(song) !== now).slice(0, 15);
+  $("recent").hidden = !settings.recent || !songs.length;
+  $("recent-list").replaceChildren(...songs.map((song) => {
+    const button = make("button", "nav-item");
+    const label = make("span", "", song.title);
+    label.append(make("small", "", song.artist));
+    button.append(artwork(song), label);
+    current(button, view === "song" && songKey(song) === songKey(viewed));
+    button.addEventListener("click", () => show("song", song));
+    const item = make("li");
+    item.append(button);
+    return item;
+  }));
+}
+
+function renderLibrary() {
+  const query = $("library-search").value.trim().toLowerCase();
+  const all = allSongs();
+  const songs = all.filter((song) => `${song.title} ${song.artist} ${song.tuning || ""}`.toLowerCase().includes(query));
+  $("library-search").hidden = !all.length;
+  $("library-empty").hidden = songs.length > 0;
+  $("library-empty").textContent = all.length ? "No songs match that." : "Songs you play on Spotify are saved here with your notes and tabs.";
+  $("library-list").replaceChildren(...songs.map((song) => {
+    const card = make("button", "card");
+    const text = make("div");
+    text.append(make("strong", "", song.title), make("span", "", song.artist));
+    if (song.tuning) text.append(make("span", "", song.tuning));
+    card.append(artwork(song), text);
+    card.addEventListener("click", () => show("song", song));
+    const item = make("li");
+    item.append(card);
+    return item;
+  }));
+}
+
+$("nav-playing").addEventListener("click", () => show("playing"));
+$("nav-library").addEventListener("click", () => show("library"));
+$("library-search").addEventListener("input", renderLibrary);
+$("toggle-nav").addEventListener("click", () => document.body.classList.toggle("nav-open"));
+$("toggle-details").addEventListener("click", () => document.body.classList.toggle("details-open"));
+$("scrim").addEventListener("click", () => document.body.classList.remove("nav-open", "details-open"));
 
 // ── Tab links ────────────────────────────────────────────────
 
 let songsterrConnected = $("songsterr-account")?.dataset.connected === "1";
 
 function searchUrl(track) {
+  const words = encodeURIComponent(`${track.artist} ${track.title}`);
   if (settings.source === "ultimateguitar") {
-    return "https://www.ultimate-guitar.com/search.php?search_type=title&value="
-      + encodeURIComponent(`${track.artist} ${track.title}`);
+    return `https://www.ultimate-guitar.com/search.php?search_type=title&value=${words}`;
   }
-  return track.tab_url;
+  return track.tab_url || `https://www.songsterr.com/?pattern=${words}`;
 }
 
 // Your own link wins, then the exact one Songsterr gave us
@@ -153,11 +268,11 @@ function exactUrl(track) {
   return song.tabUrl || (settings.source === "songsterr" && song.foundUrl) || null;
 }
 
+const tabUrl = (track) => exactUrl(track) || searchUrl(track);
 const lookups = new Map();   // one Songsterr lookup per song per visit
 
 async function findTab(track) {
-  if (exactUrl(track)) return exactUrl(track);
-  if (settings.source === "songsterr" && songsterrConnected) {
+  if (!exactUrl(track) && settings.source === "songsterr" && songsterrConnected) {
     const key = songKey(track);
     if (!lookups.has(key)) {
       lookups.set(key, api(`/api/tab?${songQuery(track)}`)
@@ -174,17 +289,21 @@ async function findTab(track) {
         }));
     }
     await lookups.get(key);
-    if (currentTrack === track) renderTabLink();
+    if (viewed && songKey(viewed) === key) renderTabLink();
   }
-  return exactUrl(track) || searchUrl(track);
+  return tabUrl(track);
 }
 
 function renderTabLink() {
-  const exact = exactUrl(currentTrack);
   const site = settings.source === "ultimateguitar" ? "Ultimate Guitar" : "Songsterr";
-  $("tab-link").href = exact || searchUrl(currentTrack);
-  $("tab-link").textContent = exact ? "Open tab" : `Search ${site}`;
-  $("edit-link").textContent = saved(currentTrack).tabUrl ? "Remove saved link" : "Use a different link";
+  const { tabUrl: own, foundUrl } = saved(viewed);
+  $("tab-link").href = tabUrl(viewed);
+  $("tab-link").textContent = exactUrl(viewed) ? "Open tab" : `Search ${site}`;
+  $("link-status").textContent = own ? "Opens the link you saved."
+    : foundUrl && settings.source === "songsterr" ? "Opens the exact tab Songsterr found."
+    : `Opens a ${site} search. Paste the exact tab link to skip that next time.`;
+  $("link-form").hidden = Boolean(own);
+  $("link-remove").hidden = !own;
 }
 
 // These open automatically, so only accept real tab pages
@@ -200,29 +319,27 @@ function parseTabLink(text) {
   }
 }
 
-$("edit-link").addEventListener("click", () => {
-  if (saved(currentTrack).tabUrl) {
-    save(currentTrack, { tabUrl: undefined });
-    renderTabLink();
-    return;
-  }
-  $("link-form").hidden = !$("link-form").hidden;
-  $("link-input").value = "";
-  $("link-error").textContent = "";
-  if (!$("link-form").hidden) $("link-input").focus();
-});
-
 $("link-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const url = parseTabLink($("link-input").value);
-  if (!url) {
-    $("link-error").textContent = "That isn't a Songsterr or Ultimate Guitar tab link. Open the tab, then copy the address from your browser.";
-    return;
-  }
-  save(currentTrack, { tabUrl: url });
-  $("link-form").hidden = true;
+  $("link-error").textContent = url ? ""
+    : "That isn't a Songsterr or Ultimate Guitar tab link. Open the tab, then copy the address from your browser.";
+  if (!url) return;
+  save(viewed, { tabUrl: url });
+  $("link-input").value = "";
   renderTabLink();
 });
+
+$("link-remove").addEventListener("click", () => {
+  save(viewed, { tabUrl: undefined });
+  renderTabLink();
+});
+
+for (const field of ["tuning", "notes"]) {
+  $(field).addEventListener("input", (event) => {
+    if (viewed) save(viewed, { [field]: event.target.value });
+  });
+}
 
 // ── Opening tabs ─────────────────────────────────────────────
 // Browsers only let a page open a new tab right after a click, and a song change isn't one.
@@ -250,7 +367,7 @@ async function announceSong(track) {
   announced = key;
 
   const url = await findTab(track);
-  if (currentTrack !== track) return;   // skipped while we were looking
+  if (playing !== track) return;   // skipped while we were looking
 
   let opened = false;
   // A page refresh shouldn't reload the tab you're already reading
@@ -279,125 +396,163 @@ function notifySong(track, url) {
 function openByHand(track, url) {
   if (openTab(url)) {
     sessionStorage.setItem("opened", songKey(track));
-    if (currentTrack === track) $("blocked").hidden = true;
+    if (playing && songKey(playing) === songKey(track)) $("blocked").hidden = true;
   }
 }
 
 $("tab-link").addEventListener("click", (event) => {
   if (event.ctrlKey || event.metaKey || event.shiftKey) return;
   event.preventDefault();
-  openByHand(currentTrack, $("tab-link").href);
+  openByHand(viewed, tabUrl(viewed));
   tabWindow?.focus();
 });
 $("blocked-open").addEventListener("click", () => {
-  openByHand(currentTrack, $("tab-link").href);
+  openByHand(playing, tabUrl(playing));
   tabWindow?.focus();
 });
 
-// ── Notes ────────────────────────────────────────────────────
+// ── Song threads (AI) ────────────────────────────────────────
+// Each song keeps its own chat history in this browser. Google allows that for search
+// answers, but only their text, so sources and suggestions show once and aren't saved.
 
-for (const field of ["tuning", "notes"]) {
-  $(field).addEventListener("input", (event) => {
-    if (currentTrack) save(currentTrack, { [field]: event.target.value });
-  });
-}
+const pending = new Set();     // songs waiting for an answer
+const extras  = new WeakMap(); // message → { sources, suggestions }, for this visit only
+let liveThreads = {};          // song key → messages, so extras stay attached
 
-// ── Recent songs ─────────────────────────────────────────────
+const ERRORS = {
+  ai_not_set_up: "AI isn't set up yet. The app owner needs to add a GEMINI_API_KEY.",
+  ai_limit: "The AI has hit its usage limit. Try again later.",
+};
 
-function renderRecent() {
-  const now = currentTrack && songKey(currentTrack);
-  const songs = Object.entries(readJson("songs"))
-    .filter(([key, song]) => key !== now && song.title && song.playedAt)
-    .sort((a, b) => b[1].playedAt - a[1].playedAt)
-    .slice(0, 12);
-
-  $("recent").hidden = !settings.recent || !songs.length;
-  $("recent-list").replaceChildren(...songs.map(([, song]) => {
-    const link = document.createElement("a");
-    const track = { ...song, tab_url: `https://www.songsterr.com/?pattern=${encodeURIComponent(`${song.title} ${song.artist}`)}` };
-    link.href = exactUrl(track) || searchUrl(track);
-    link.target = "_blank";
-    link.rel = "noopener";
-    link.textContent = song.title;
-    const artist = document.createElement("span");
-    artist.textContent = song.tuning ? `${song.artist}, ${song.tuning}` : song.artist;
-    const item = document.createElement("li");
-    item.append(link, artist);
-    return item;
-  }));
-}
-
-// ── Chords (AI, only when asked, then saved) ─────────────────
-
-let chords = "";
-
-function showChords(content, status = "") {
-  chords = content;
-  $("chords").textContent = content;
-  $("chords").hidden = !content;
-  $("chords-status").textContent = status;
-  $("get-chords").hidden = Boolean(content);
-  $("get-chords").disabled = false;
-}
-
-$("get-chords").addEventListener("click", async () => {
-  const track = currentTrack;
-  $("get-chords").disabled = true;
-  $("chords-status").textContent = "Writing the chart. This takes a few seconds.";
-  let content = "";
-  try {
-    content = (await api(`/api/chords?${songQuery(track)}`)).content;
-    save(track, { chords: content });
-  } catch (err) {
-    console.error("Chords:", err);
-  }
-  if (currentTrack === track) {
-    showChords(content, content ? "" : "The AI didn't respond. Try again in a bit.");
-  }
-});
-
-// ── Questions (AI) ───────────────────────────────────────────
-
-let chatHistory = [];
-let asking = false;
-
-function addMessage(role, text) {
-  const div = document.createElement("div");
-  div.className = `message ${role}`;
-  div.textContent = text;
-  $("chat").append(div);
-  return div;
-}
-
-async function ask(question, url, extra = {}) {
-  if (asking || !currentTrack) return;
-  const track = currentTrack;
-  asking = true;
-  addMessage("user", question);
-  const answer = addMessage("assistant", "Thinking...");
-  try {
-    const { result } = await api(url, { tab: chords, title: track.title, artist: track.artist, ...extra });
-    answer.textContent = result;
-    if (currentTrack === track) {
-      chatHistory.push({ role: "user", content: question }, { role: "assistant", content: result });
+function threadFor(track) {
+  const key = songKey(track);
+  if (!liveThreads[key]) {
+    const song = saved(track);
+    const thread = (song.thread || []).filter((message) => message.at > Date.now() - TWO_YEARS);
+    // Chord charts saved by the previous version of the app
+    if (!thread.length && song.chords) {
+      thread.push({ role: "assistant", tool: "chords", text: song.chords, at: song.playedAt || Date.now() });
     }
-  } catch (err) {
-    answer.textContent = "The AI didn't respond. Try again in a bit.";
-  } finally {
-    asking = false;
+    liveThreads[key] = thread;
   }
+  return liveThreads[key];
+}
+
+function renderMessage(message) {
+  const fromUser = message.role === "user";
+  const el = make("article", "message");
+  el.append(make("div", `avatar ${message.role}`, fromUser ? "You" : "Tab"));
+  const body = make("div");
+  const head = make("header");
+  const time = make("time", "", new Date(message.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }));
+  head.append(make("strong", "", fromUser ? "You" : "TabSync"), time);
+  if (!fromUser && !message.error) {
+    head.append(make("span", "origin", message.searched ? "From Google Search" : "From memory, not looked up"));
+  }
+  body.append(head, make("div", `text ${message.tool === "chords" && !fromUser ? "chords" : ""}`, message.text));
+
+  const { sources = [], suggestions } = extras.get(message) || {};
+  if (sources.length) {
+    const list = make("div", "sources", "Sources:");
+    for (const source of sources) {
+      const link = make("a", "", source.title);
+      link.href = source.url;
+      link.target = "_blank";
+      link.rel = "noopener";
+      list.append(link);
+    }
+    body.append(list);
+  }
+  if (suggestions) {
+    // Google's own HTML, shown as they require but kept apart from our page
+    const frame = make("iframe", "suggestions");
+    frame.title = "Google Search suggestions";
+    frame.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox");
+    frame.srcdoc = `<base target="_blank"><style>:root{color-scheme:${document.documentElement.dataset.theme}}body{margin:0}</style>${suggestions}`;
+    body.append(frame);
+  }
+  el.append(body);
+  return el;
+}
+
+function renderThread() {
+  const thread = threadFor(viewed);
+  const waiting = pending.has(songKey(viewed));
+  const items = thread.map(renderMessage);
+  if (waiting) {
+    items.push(renderMessage({ role: "assistant", text: "Looking it up. This can take up to a minute.", at: Date.now(), error: true }));
+  }
+  $("thread").replaceChildren(...items);
+  $("tools").classList.toggle("compact", items.length > 0);
+  $("tools").hidden = waiting;
+}
+
+function scrollToEnd() {
+  const box = $("center-scroll");
+  box.scrollTop = box.scrollHeight;
+}
+
+async function ask(track, { tool, message }) {
+  const key = songKey(track);
+  if (pending.has(key)) return;
+  const thread = threadFor(track);
+  const isViewed = () => viewed && songKey(viewed) === key;
+  const song = saved(track);
+  // Search answers only go back to Google, through chatId, never to another AI
+  const history = thread.filter((m) => !m.searched && !m.error)
+    .slice(-8).map((m) => ({ role: m.role, content: m.text }));
+
+  thread.push({ role: "user", tool, text: message, at: Date.now() });
+  pending.add(key);
+  if (isViewed()) { renderThread(); scrollToEnd(); }
+
+  let reply;
+  try {
+    const answer = await api("/api/ask", {
+      title: track.title, artist: track.artist, tool, message, history,
+      notes: [song.tuning && `Tuning: ${song.tuning}`, song.notes].filter(Boolean).join("\n"),
+      previous_id: song.chatId,
+    });
+    reply = { role: "assistant", tool, text: answer.text, searched: answer.searched, at: Date.now() };
+    extras.set(reply, answer);
+    save(track, { chatId: answer.id || undefined });
+  } catch (err) {
+    console.error("Ask:", err);
+    reply = { role: "assistant", error: true, text: ERRORS[err.message] || "The AI didn't respond. Try again in a bit.", at: Date.now() };
+  }
+
+  pending.delete(key);
+  thread.push(reply);
+  if (!reply.error) {
+    // Failed questions stay on screen but aren't worth keeping
+    const keep = thread.filter((m, i) => !m.error && !(m.role === "user" && thread[i + 1]?.error));
+    save(track, { thread: keep.slice(-MAX_MESSAGES), chords: undefined });
+  }
+  if (isViewed()) {
+    renderThread();
+    // Land on the start of the answer, not the end
+    $("thread").lastElementChild.scrollIntoView({ block: "start" });
+  }
+}
+
+function autoLookup(track) {
+  if (playing !== track || !settings.ai || !settings.autoLookup) return;
+  if (threadFor(track).some((message) => message.tool === "chords")) return;
+  ask(track, { tool: "chords", message: "Chords and tuning" });
 }
 
 document.querySelectorAll("[data-tool]").forEach((button) => {
-  button.addEventListener("click", () => ask(button.textContent, `/api/ai/${button.dataset.tool}`));
+  button.addEventListener("click", () => {
+    ask(viewed, { tool: button.dataset.tool, message: button.querySelector("strong").textContent });
+  });
 });
 
-$("chat-form").addEventListener("submit", (event) => {
+$("ask-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  const message = $("chat-input").value.trim();
-  if (!message || asking) return;
-  $("chat-input").value = "";
-  ask(message, "/api/ai/chat", { message, history: chatHistory.slice(-8) });
+  const message = $("ask-input").value.trim();
+  if (!message || pending.has(songKey(viewed))) return;
+  $("ask-input").value = "";
+  ask(viewed, { message });
 });
 
 // ── Settings ─────────────────────────────────────────────────
@@ -415,10 +570,9 @@ async function updateWakeLock() {
 function applySettings() {
   document.body.classList.toggle("ai-off", !settings.ai);
   document.body.dataset.chordSize = settings.chordSize;
-  if (settings.theme === "system") delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = settings.theme;
-  if (currentTrack) renderTabLink();
-  renderRecent();
+  applyTheme(settings.theme);
+  if (viewed) renderTabLink();
+  renderSidebar();
   updateWakeLock();
 }
 
@@ -438,16 +592,17 @@ async function changeSetting(name, value) {
     $("blocked").hidden = true;
     if (value) {
       // This click is our chance to get a window the browser will let us reuse
-      if (currentTrack) {
-        announced = songKey(currentTrack);
-        openByHand(currentTrack, $("tab-link").href);
+      if (playing) {
+        announced = songKey(playing);
+        openByHand(playing, tabUrl(playing));
       } else {
         openTab("/waiting");
       }
       if (!tabWindow) showNotice("Your browser blocked the new tab. Allow pop-ups for this site, then turn this on again.");
     }
   }
-  localStorage.setItem("settings", JSON.stringify(settings));
+  if (name === "autoLookup" && value && playing) autoLookup(playing);
+  writeJson("settings", settings);
   applySettings();
 }
 
@@ -465,13 +620,17 @@ $("settings").addEventListener("click", (event) => {
   if (event.target === $("settings")) $("settings").close();   // clicked outside the panel
 });
 
+matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => applyTheme(settings.theme));
+
 $("clear-songs").addEventListener("click", () => {
-  if (!confirm("Delete every saved tab link, note and chord chart in this browser?")) return;
+  if (!confirm("Delete every saved tab link, note and chat in this browser?")) return;
   localStorage.removeItem("songs");
   lookups.clear();
+  liveThreads = {};
+  viewed = null;
   $("settings").close();
-  if (currentTrack) startSong(currentTrack);
-  else renderRecent();
+  if (playing) startSong(playing);
+  show("playing");
 });
 
 $("songsterr-disconnect")?.addEventListener("click", async () => {
@@ -482,7 +641,9 @@ $("songsterr-disconnect")?.addEventListener("click", async () => {
 document.addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || $("settings").open) return;
   if (event.target.closest("input, textarea, select")) return;
-  if (event.key === "o" && currentTrack) $("tab-link").click();
+  if (event.key === "Escape") document.body.classList.remove("nav-open", "details-open");
+  if (event.key === "o" && viewed) $("tab-link").click();
+  if (event.key === "l") show("library");
   if (event.key === "s") $("settings").showModal();
 });
 
@@ -497,6 +658,7 @@ if (songsterrResult) {
 }
 
 applySettings();
+show("playing");
 document.addEventListener("visibilitychange", () => {
   updateWakeLock();
   if (!document.hidden) pollNowPlaying();

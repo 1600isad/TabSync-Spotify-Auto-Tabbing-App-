@@ -6,7 +6,7 @@ Live website: https://tab-sync-spotify-auto-tabbing-app.vercel.app/
 
 Log in with your Spotify account
 Play any song on Spotify
-TabSync detects what's playing and links you to it on Songsterr. Ask for an AI chord chart if you want one
+TabSync detects what's playing and links you to it on Songsterr. Ask for the chords and tuning if you want them
 Use the AI tools to rate the song's difficulty, get a gear/tone breakdown, or get practice tips
 Chat with the AI assistant to ask questions about the tab, chords, or technique
 
@@ -14,7 +14,7 @@ Chat with the AI assistant to ask questions about the tab, chords, or technique
 
 Python + Flask — backend server and routing
 Spotipy — Spotify API integration for real-time now playing detection
-OpenAI GPT — AI chord chart generation and guitar assistant features
+Gemini with Google Search — finds chords and tuning, answers questions (OpenAI works as a fallback)
 Songsterr — tab search integration
 HTML/CSS/JavaScript — frontend UI with dark mode
 
@@ -49,7 +49,12 @@ Then fill in your keys:
 3. Add `http://127.0.0.1:5000/callback` as a Redirect URI
 4. Copy your Client ID and Client Secret into `.env`
 
-**OpenAI API:**
+**Gemini API:**
+1. Go to https://aistudio.google.com/api-keys and create a key
+2. Paste it into `.env` as `GEMINI_API_KEY`
+3. Turn on billing for it if you want web search. Without billing, answers come from the model's memory
+
+**OpenAI API (optional, only used without a Gemini key):**
 1. Go to https://platform.openai.com/api-keys
 2. Create a new key and paste it into `.env`
 
@@ -63,7 +68,7 @@ Open http://127.0.0.1:5000 in your browser, log in with Spotify, and play a song
 ## Deploy (Vercel)
 
 1. Import this repo at https://vercel.com/new. It detects Flask, so no build settings are needed.
-2. Add these environment variables: `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `OPENAI_API_KEY`, `FLASK_SECRET_KEY` (any long random string), and `SPOTIFY_REDIRECT_URI` set to `https://YOUR-APP.vercel.app/callback`.
+2. Add these environment variables: `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `GEMINI_API_KEY`, `FLASK_SECRET_KEY` (any long random string), and `SPOTIFY_REDIRECT_URI` set to `https://YOUR-APP.vercel.app/callback`.
 3. Add that same callback URL as a Redirect URI in the Spotify developer dashboard, then redeploy.
 
 The `Procfile` also works on Railway or Render.
@@ -80,8 +85,9 @@ spotify-tab-app/
 ├── app.py              # Flask routes
 ├── spotify_client.py   # Spotify auth + now playing
 ├── songsterr.py        # Songsterr sign-in + exact tab links
-├── tab_scraper.py      # Songsterr search links + AI chord charts
-├── ai_assistant.py     # OpenAI features
+├── tab_links.py        # Songsterr search links
+├── ai_assistant.py     # AI prompts, picks Gemini or OpenAI
+├── gemini.py           # Gemini with Google Search
 ├── config.py           # Environment config
 ├── templates/
 │   ├── index.html      # Main app UI
@@ -101,9 +107,7 @@ Opens a Songsterr search for the song, or the exact tab once you save its link
 Connect a Songsterr account in Settings to go straight to the exact tab (uses their official MCP server)
 Settings for auto-open, song notifications, keeping the screen on, tab site, chart size and theme
 Your own tuning and notes for every song, plus a recent songs list
-AI is optional: switch it off in Settings, and chord charts are only written when you ask
-Saved tab links and chord charts stay in your browser, so repeat songs need no AI call
-AI difficulty rating
-AI chord chart and tone breakdown
-AI practice tips
-Chat with AI about the tab
+AI is optional: switch it off in Settings, and it only runs when you ask (or once per new song, if you turn that on)
+Finds chords and tuning with Google Search and shows its sources
+Difficulty rating, tone breakdown, practice tips and questions
+Every song keeps its own chat, tuning and notes in your browser

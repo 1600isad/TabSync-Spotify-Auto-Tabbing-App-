@@ -10,7 +10,7 @@ from spotipy.exceptions import SpotifyException
 
 from config import FLASK_SECRET_KEY, IS_HOSTED
 from spotify_client import get_auth_manager, get_spotify_client, get_currently_playing
-from tab_scraper import get_tab_link, get_chords
+from tab_scraper import get_tab_url, get_chords
 from ai_assistant import get_difficulty, tone, get_practice_tips, chat_about_tab
 
 # Static files sit in public/ because Vercel serves that folder from its CDN
@@ -101,7 +101,7 @@ def login_required(view):
 
 @app.route("/api/now-playing")
 def now_playing():
-    """Returns the current Spotify track. Tabs load separately so this stays fast."""
+    """Returns the current Spotify track. Chords load separately so this stays fast."""
     try:
         token_info = get_valid_token()
         if not token_info:
@@ -119,7 +119,10 @@ def now_playing():
         print(f"[Spotify] Error fetching currently playing: {e}")
         return jsonify({"error": "spotify_unavailable"}), 502
 
-    return jsonify({"playing": bool(track), "track": track})
+    if not track:
+        return jsonify({"playing": False})
+    track["tab_url"] = get_tab_url(track["title"], track["artist"])
+    return jsonify({"playing": True, "track": track})
 
 
 def song_args(source):
@@ -128,16 +131,6 @@ def song_args(source):
     if not (isinstance(title, str) and isinstance(artist, str) and title and artist):
         return None
     return title[:300], artist[:300]
-
-
-@app.route("/api/tab")
-@login_required
-def tab():
-    """Songsterr link for a song."""
-    song = song_args(request.args)
-    if not song:
-        return jsonify({"error": "bad_request"}), 400
-    return jsonify(get_tab_link(*song))
 
 
 @app.route("/api/chords")

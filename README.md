@@ -80,7 +80,7 @@ pip install pytest && pytest
 spotify-tab-app/
 ├── app.py              # Flask routes
 ├── spotify_client.py   # Spotify auth + now playing
-├── tab_scraper.py      # Songsterr links + AI chord charts
+├── tab_scraper.py      # Songsterr search links + AI chord charts
 ├── ai_assistant.py     # OpenAI features
 ├── config.py           # Environment config
 ├── templates/
@@ -95,7 +95,7 @@ spotify-tab-app/
 
 ## Features
 Auto-detects currently playing Spotify song (polls every 5 seconds)
-Links to the matching Songsterr tab, or a Songsterr search if there is no match
+Opens a Songsterr search for the song
 AI difficulty rating
 AI chord chart and tone breakdown
 AI practice tips

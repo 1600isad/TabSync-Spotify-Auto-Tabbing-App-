@@ -1,13 +1,8 @@
 import re
 import urllib.parse
 
-import requests
-
-HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TabSync)", "Accept": "application/json"}
-
-# Simple in-memory caches so we don't look the same song up twice.
+# Simple in-memory cache so we don't pay for the same song twice.
 # Only successes are stored, so a failed lookup gets retried next time.
-_link_cache = {}
 _chord_cache = {}
 MAX_CACHE = 500
 
@@ -26,64 +21,10 @@ def clean_title(title):
     return cleaned.strip() or title
 
 
-def _normalize(text):
-    return re.sub(r"[^\w]+", " ", text.lower().replace("&", "and").replace("'", "")).strip()
-
-
-def _artist_name(song):
-    artist = song.get("artist") or ""
-    return artist.get("name", "") if isinstance(artist, dict) else artist
-
-
-def pick_song(results, title, artist):
-    """Best result by the right artist: exact title first, then a partial title."""
-    want_title, want_artist = _normalize(title), _normalize(artist)
-    partial = None
-    for song in results:
-        s_title, s_artist = _normalize(song.get("title", "")), _normalize(_artist_name(song))
-        same_artist = s_artist and (s_artist in want_artist or want_artist in s_artist)
-        if not same_artist or not s_title:
-            continue
-        if s_title == want_title:
-            return song
-        if partial is None and want_title and want_title in s_title:
-            partial = song
-    return partial
-
-
-def search_songsterr(title, artist):
-    """Songsterr's own site search. It's undocumented, so any failure just means no match."""
-    try:
-        r = requests.get(
-            "https://www.songsterr.com/api/songs",
-            params={"pattern": f"{title} {artist}"},
-            headers=HEADERS,
-            timeout=6,
-        )
-        r.raise_for_status()
-        return pick_song(r.json(), title, artist)
-    except Exception as e:
-        print(f"[Scraper] Songsterr search failed: {e}")
-        return None
-
-
-def get_tab_link(title, artist):
-    """Returns { url, direct }. Falls back to the search page if there's no match."""
-    title = clean_title(title)
-    key = f"{title}::{artist}".lower()
-    if key in _link_cache:
-        return _link_cache[key]
-
-    song = search_songsterr(title, artist)
-    song_id = song and (song.get("songId") or song.get("id"))
-    if not song_id:
-        query = urllib.parse.quote(f"{title} {artist}")
-        return {"url": f"https://www.songsterr.com/?pattern={query}", "direct": False}
-
-    slug = re.sub(r"[^a-z0-9]+", "-", f"{_artist_name(song)} {song['title']}".lower()).strip("-")
-    link = {"url": f"https://www.songsterr.com/a/wsa/{slug}-tab-s{song_id}", "direct": True}
-    _remember(_link_cache, key, link)
-    return link
+def get_tab_url(title, artist):
+    """Songsterr search page for a song. (They don't allow apps to look up tabs directly.)"""
+    query = urllib.parse.quote(f"{clean_title(title)} {artist}", safe="")
+    return f"https://www.songsterr.com/?pattern={query}"
 
 
 def get_chords_from_ai(title, artist):

@@ -3,8 +3,8 @@
 const $ = (id) => document.getElementById(id);
 
 // ── State ────────────────────────────────────────────────────
-let currentTrack = null;   // { title, artist, album, album_art }
-let currentTab   = null;   // { content, url, direct }
+let currentTrack = null;   // { title, artist, album, album_art, tab_url }
+let currentTab   = null;   // { content }
 let chatHistory  = [];
 let chatOpen     = false;
 let chatLoading  = false;
@@ -62,13 +62,13 @@ function setSpotifyNotice(text) {
 
 function startSong(track) {
   currentTrack = track;
-  currentTab   = { content: "", url: "", direct: false };
+  currentTab   = { content: "" };
   chatHistory  = [];
   $("chat-messages").replaceChildren();
   closeAiOutput();
   renderTrack(track);
 
-  loadTabLink(track);
+  if ($("auto-open-toggle").checked) openTab(track.tab_url);
   loadChords(track);
 }
 
@@ -93,29 +93,10 @@ function renderTrack(track) {
   $("track-title").textContent  = track.title;
   $("track-artist").textContent = track.artist;
   $("track-album").textContent  = track.album;
+  $("tab-source-link").href     = track.tab_url;
 }
 
 const songQuery = (track) => new URLSearchParams({ title: track.title, artist: track.artist });
-
-async function loadTabLink(track) {
-  const link = $("tab-source-link");
-  link.removeAttribute("href");
-  link.textContent = "Finding tab...";
-
-  let tab;
-  try {
-    tab = await api(`/api/tab?${songQuery(track)}`);
-  } catch (err) {
-    const pattern = encodeURIComponent(`${track.title} ${track.artist}`);
-    tab = { url: `https://www.songsterr.com/?pattern=${pattern}`, direct: false };
-  }
-  if (currentTrack !== track) return;   // song changed while we waited
-
-  currentTab.url = tab.url;
-  link.href = tab.url;
-  link.textContent = tab.direct ? "Open tab on Songsterr ↗" : "Search on Songsterr ↗";
-  if ($("auto-open-toggle").checked) openTab(tab.url);
-}
 
 // Always reuses one Songsterr window instead of piling up new ones
 function openTab(url) {
@@ -241,7 +222,7 @@ const autoOpen = $("auto-open-toggle");
 autoOpen.checked = localStorage.getItem("autoOpen") === "1";
 autoOpen.addEventListener("change", () => {
   localStorage.setItem("autoOpen", autoOpen.checked ? "1" : "0");
-  if (autoOpen.checked && currentTab?.url) openTab(currentTab.url);
+  if (autoOpen.checked && currentTrack) openTab(currentTrack.tab_url);
 });
 
 document.addEventListener("visibilitychange", pollNowPlaying);

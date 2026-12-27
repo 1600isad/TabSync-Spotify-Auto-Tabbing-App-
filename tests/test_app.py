@@ -14,7 +14,6 @@ from spotify_client import get_auth_manager
 
 @pytest.fixture
 def client():
-    tab_scraper._link_cache.clear()
     tab_scraper._chord_cache.clear()
     return app_module.app.test_client()
 
@@ -83,14 +82,9 @@ def test_clean_title(raw, clean):
     assert tab_scraper.clean_title(raw) == clean
 
 
-def test_pick_song_needs_the_right_artist():
-    results = [
-        {"songId": 1, "title": "One", "artist": "U2"},
-        {"songId": 2, "title": "One More", "artist": "Metallica"},
-        {"songId": 3, "title": "One", "artist": "Metallica"},
-    ]
-    assert tab_scraper.pick_song(results, "One", "Metallica")["songId"] == 3
-    assert tab_scraper.pick_song(results, "One", "Creed") is None
+def test_tab_url_is_a_clean_search():
+    assert tab_scraper.get_tab_url("Back In Black - Remastered", "AC/DC") == (
+        "https://www.songsterr.com/?pattern=Back%20In%20Black%20AC%2FDC")
 
 
 def test_static_files_are_served(client):

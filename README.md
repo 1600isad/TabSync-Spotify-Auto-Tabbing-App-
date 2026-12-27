@@ -106,6 +106,7 @@ Auto-detects currently playing Spotify song (polls every 5 seconds)
 Opens a Songsterr search for the song, or the exact tab once you save its link
 Connect a Songsterr account in Settings to go straight to the exact tab (uses their official MCP server)
 Settings for auto-open, song notifications, keeping the screen on, tab site, chart size and theme
+Background colors and designs, including your own color or one that follows the album cover
 Your own tuning and notes for every song, plus a recent songs list
 AI is optional: switch it off in Settings, and it only runs when you ask (or once per new song, if you turn that on)
 Finds chords and tuning with Google Search and shows its sources

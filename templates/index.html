@@ -18,6 +18,8 @@
   <symbol id="i-details" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM9 9h6M9 13h6"/></symbol>
 </svg>
 
+<div class="backdrop" aria-hidden="true"><img class="backdrop-art" alt="" hidden/></div>
+
 <nav class="sidebar" id="sidebar" aria-label="Songs">
   <div class="wordmark">TabSync</div>
   <form class="search" id="search-form" role="search">
@@ -199,6 +201,59 @@
       <option value="large">Large</option>
     </select>
   </label>
+
+  <h3>Background</h3>
+  <div class="setting">
+    <span id="tint-label">Color</span>
+    <div class="swatches" role="radiogroup" aria-labelledby="tint-label">
+      <input type="radio" class="swatch" name="tint" data-setting="tint" value="#a32d9c" aria-label="Purple" title="Purple" style="--swatch: #a32d9c"/>
+      <input type="radio" class="swatch" name="tint" data-setting="tint" value="#5a4be0" aria-label="Indigo" title="Indigo" style="--swatch: #5a4be0"/>
+      <input type="radio" class="swatch" name="tint" data-setting="tint" value="#1f7ae0" aria-label="Blue" title="Blue" style="--swatch: #1f7ae0"/>
+      <input type="radio" class="swatch" name="tint" data-setting="tint" value="#12a594" aria-label="Teal" title="Teal" style="--swatch: #12a594"/>
+      <input type="radio" class="swatch" name="tint" data-setting="tint" value="#2f9e44" aria-label="Green" title="Green" style="--swatch: #2f9e44"/>
+      <input type="radio" class="swatch" name="tint" data-setting="tint" value="#d98a00" aria-label="Amber" title="Amber" style="--swatch: #d98a00"/>
+      <input type="radio" class="swatch" name="tint" data-setting="tint" value="#d6323b" aria-label="Red" title="Red" style="--swatch: #d6323b"/>
+      <input type="radio" class="swatch" name="tint" data-setting="tint" value="#e2468f" aria-label="Pink" title="Pink" style="--swatch: #e2468f"/>
+      <input type="radio" class="swatch" name="tint" data-setting="tint" value="#808080" aria-label="Gray" title="Gray" style="--swatch: #808080"/>
+      <input type="color" class="swatch" id="custom-tint" aria-label="Pick your own color" title="Pick your own color"/>
+    </div>
+  </div>
+  <label class="setting">
+    <span>Match the album cover<small>The color changes with each song</small></span>
+    <input type="checkbox" data-setting="matchArt"/>
+  </label>
+  <div class="designs" role="radiogroup" aria-label="Design">
+    <label class="design">
+      <input type="radio" name="design" data-setting="design" value="glow"/>
+      <span class="design-preview"><span class="backdrop" data-design="glow"></span></span>
+      Glow
+    </label>
+    <label class="design">
+      <input type="radio" name="design" data-setting="design" value="fade"/>
+      <span class="design-preview"><span class="backdrop" data-design="fade"></span></span>
+      Fade
+    </label>
+    <label class="design">
+      <input type="radio" name="design" data-setting="design" value="strings"/>
+      <span class="design-preview"><span class="backdrop" data-design="strings"></span></span>
+      Strings
+    </label>
+    <label class="design">
+      <input type="radio" name="design" data-setting="design" value="vinyl"/>
+      <span class="design-preview"><span class="backdrop" data-design="vinyl"></span></span>
+      Vinyl
+    </label>
+    <label class="design">
+      <input type="radio" name="design" data-setting="design" value="art"/>
+      <span class="design-preview"><span class="backdrop" data-design="art"><img class="backdrop-art" alt="" hidden/></span></span>
+      Album cover
+    </label>
+    <label class="design">
+      <input type="radio" name="design" data-setting="design" value="plain"/>
+      <span class="design-preview"><span class="backdrop" data-design="plain"></span></span>
+      Plain
+    </label>
+  </div>
 
   <h3>Display</h3>
   <label class="setting">

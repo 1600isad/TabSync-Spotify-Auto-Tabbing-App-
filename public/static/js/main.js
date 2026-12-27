@@ -25,6 +25,10 @@ const DEFAULTS = {
   wakeLock:   false,
   chordSize:  "medium",
   theme:      "dark",
+  design:     "glow",
+  tint:       "#a32d9c",
+  matchArt:   false,
+  artTint:    "",       // last color taken from an album cover
   recent:     true,
 };
 const settings = { ...DEFAULTS, ...readJson("settings") };
@@ -208,6 +212,7 @@ const shortDate = (time) => new Date(time).toLocaleDateString([], { month: "shor
 
 // The bar at the bottom always shows what Spotify is playing, whatever page you're on
 function renderPlayer() {
+  renderBackground();
   $("player").hidden = !playing;
   $("player-auto").checked = settings.autoOpen;
   if (!playing) return;
@@ -276,6 +281,63 @@ $("search-form").addEventListener("submit", (event) => {
 $("toggle-nav").addEventListener("click", () => document.body.classList.toggle("nav-open"));
 $("toggle-details").addEventListener("click", () => document.body.classList.toggle("details-open"));
 $("scrim").addEventListener("click", () => document.body.classList.remove("nav-open", "details-open"));
+
+// ── Background ───────────────────────────────────────────────
+
+function renderBackground() {
+  applyLook(settings);
+  const art = (viewed || playing)?.album_art;
+  document.querySelectorAll(".backdrop-art").forEach((img) => {
+    img.hidden = !art;
+    if (art) img.src = art;
+  });
+  if (settings.matchArt && art) useArtColor(art);
+
+  const swatches = [...document.querySelectorAll('[data-setting="tint"]')];
+  swatches.forEach((input) => { input.checked = !settings.matchArt && input.value === settings.tint; });
+  $("custom-tint").value = settings.tint;
+  $("custom-tint").classList.toggle("chosen", !settings.matchArt && swatches.every((input) => input.value !== settings.tint));
+  document.querySelector('[data-setting="matchArt"]').checked = settings.matchArt;
+}
+
+let artColorFrom = "";
+
+async function useArtColor(url) {
+  if (artColorFrom === url) return;
+  artColorFrom = url;
+  const color = await mainColor(url).catch(() => settings.tint);
+  if (artColorFrom !== url || !settings.matchArt) return;   // the song or setting changed meanwhile
+  settings.artTint = color;
+  writeJson("settings", settings);
+  applyLook(settings);
+}
+
+// The average color of a cover, counting vivid pixels far more than gray ones
+async function mainColor(url) {
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.src = url;
+  await img.decode();
+  const size = 32;
+  const canvas = make("canvas");
+  canvas.width = canvas.height = size;
+  const context = canvas.getContext("2d");
+  context.drawImage(img, 0, 0, size, size);
+  const { data } = context.getImageData(0, 0, size, size);
+
+  const sum = [0, 0, 0];
+  let total = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const rgb = [data[i], data[i + 1], data[i + 2]];
+    const weight = 1 + (Math.max(...rgb) - Math.min(...rgb)) ** 2;
+    rgb.forEach((value, channel) => { sum[channel] += value * weight; });
+    total += weight;
+  }
+  return "#" + sum.map((value) => Math.round(value / total).toString(16).padStart(2, "0")).join("");
+}
+
+$("custom-tint").addEventListener("input", (event) => changeSetting("tint", event.target.value));
+$("custom-tint").addEventListener("click", (event) => changeSetting("tint", event.target.value));
 
 // ── Tab links ────────────────────────────────────────────────
 
@@ -603,7 +665,6 @@ async function updateWakeLock() {
 function applySettings() {
   document.body.classList.toggle("ai-off", !settings.ai);
   document.body.dataset.chordSize = settings.chordSize;
-  applyTheme(settings.theme);
   if (viewed) renderTabLink();
   renderSidebar();
   updateWakeLock();
@@ -634,6 +695,8 @@ async function changeSetting(name, value) {
       if (!tabWindow) showNotice("Your browser blocked the new tab. Allow pop-ups for this site, then turn this on again.");
     }
   }
+  if (name === "tint") settings.matchArt = false;   // picking a color takes over from the album cover
+  if (name === "matchArt") artColorFrom = "";
   if (name === "autoLookup" && value && playing) autoLookup(playing);
   writeJson("settings", settings);
   applySettings();
@@ -643,6 +706,7 @@ document.querySelectorAll("[data-setting]").forEach((input) => {
   const name = input.dataset.setting;
   const isToggle = input.type === "checkbox";
   if (isToggle) input.checked = settings[name];
+  else if (input.type === "radio") input.checked = input.value === settings[name];
   else input.value = settings[name];
   input.addEventListener("change", () => changeSetting(name, isToggle ? input.checked : input.value));
 });
@@ -660,7 +724,7 @@ $("settings").addEventListener("click", (event) => {
   if (event.target === $("settings")) $("settings").close();   // clicked outside the panel
 });
 
-matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => applyTheme(settings.theme));
+matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => applyLook(settings));
 
 $("clear-songs").addEventListener("click", () => {
   if (!confirm("Delete every saved tab link, note and chat in this browser?")) return;

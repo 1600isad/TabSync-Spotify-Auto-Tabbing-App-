@@ -38,6 +38,34 @@
   --error:   #b3183c;
 }
 
+/* Everything above is the fallback. Newer browsers build the colors from --tint instead: only its
+   hue and strength are used, and lightness is fixed, so text stays readable on any color. */
+@supports (color: oklch(from red l c h)) {
+  :root {
+    --bg:     oklch(from var(--tint) 0.12 min(c, 0.012) h);
+    --glow-1: oklch(from var(--tint) 0.4 min(c, 0.15) h);
+    --glow-2: oklch(from var(--tint) 0.29 min(c, 0.11) calc(h - 15));
+    --bar:    oklch(from var(--tint) 0.31 min(c, 0.03) h / 0.86);
+    --panel:  oklch(from var(--tint) 0.19 min(c, 0.03) h);
+    --text:   oklch(from var(--tint) 0.93 min(c, 0.01) h);
+    --muted:  oklch(from var(--tint) 0.84 min(c, 0.03) h);
+    --link:   oklch(from var(--tint) 0.83 min(c, 0.12) h);
+  }
+  :root[data-theme="light"] {
+    --bg:     oklch(from var(--tint) 0.97 min(c, 0.015) h);
+    --glow-1: oklch(from var(--tint) 0.84 min(c, 0.1) h);
+    --glow-2: oklch(from var(--tint) 0.9 min(c, 0.06) calc(h - 15));
+    --bar:    rgb(255 255 255 / 0.9);
+    --panel:  oklch(from var(--tint) 0.98 min(c, 0.01) h);
+    --text:   oklch(from var(--tint) 0.3 min(c, 0.03) h);
+    --muted:  oklch(from var(--tint) 0.42 min(c, 0.04) h);
+    --link:   oklch(from var(--tint) 0.4 min(c, 0.15) h);
+    --glass:  oklch(from var(--tint) 0.3 min(c, 0.1) h / 0.08);
+    --glass-2: oklch(from var(--tint) 0.3 min(c, 0.1) h / 0.15);
+    --line:   oklch(from var(--tint) 0.3 min(c, 0.1) h / 0.14);
+  }
+}
+
 /* ── Base ──────────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
@@ -79,7 +107,7 @@ input[type="checkbox"] {
 input[type="checkbox"]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
 input[type="checkbox"]:checked { background: var(--action); }
 input[type="checkbox"]:checked::after { transform: translateX(16px); }
-:root[data-theme="light"] input[type="checkbox"]:not(:checked) { background: #a897b3; }
+:root[data-theme="light"] input[type="checkbox"]:not(:checked) { background: #98939c; }
 
 .button {
   display: inline-block;
@@ -105,11 +133,51 @@ input[type="checkbox"]:checked::after { transform: translateX(16px); }
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
+  position: relative;
+  isolation: isolate;
+}
+
+/* The designs. The previews in Settings are the same thing, shrunk. */
+.backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
   background:
     radial-gradient(560px 460px at 230px 46%, var(--glow-1), transparent 72%),
     radial-gradient(900px 520px at 62% 62%, var(--glow-2), transparent 74%),
     var(--bg);
 }
+:root[data-design="fade"] .app > .backdrop, .backdrop[data-design="fade"] {
+  background: linear-gradient(to bottom, var(--glow-1), var(--glow-2) 40%, var(--bg) 88%);
+}
+:root[data-design="strings"] .app > .backdrop, .backdrop[data-design="strings"] {
+  --string: linear-gradient(var(--glow-2), var(--glow-2)) no-repeat;
+  --fret: color-mix(in srgb, var(--glow-2) 45%, var(--bg));
+  background:
+    var(--string) 0 10% / 100% 1px,
+    var(--string) 0 26% / 100% 2px,
+    var(--string) 0 42% / 100% 2px,
+    var(--string) 0 58% / 100% 3px,
+    var(--string) 0 74% / 100% 4px,
+    var(--string) 0 90% / 100% 5px,
+    repeating-linear-gradient(to right, transparent 0 236px, var(--fret) 236px 240px),
+    var(--bg);
+}
+:root[data-design="vinyl"] .app > .backdrop, .backdrop[data-design="vinyl"] {
+  background:
+    radial-gradient(circle at 87% 74%, var(--bg) 0 12px, var(--glow-2) 13px 110px, transparent 111px),
+    repeating-radial-gradient(circle at 87% 74%, transparent 0 17px, color-mix(in srgb, var(--glow-2) 50%, var(--bg)) 18px 20px),
+    var(--bg);
+}
+:root[data-design="plain"] .app > .backdrop, .backdrop[data-design="plain"] { background: var(--bg); }
+/* A tinted bar would clash with the cover */
+:root[data-theme="dark"][data-design="art"] { --bar: rgb(18 18 18 / 0.72); }
+.backdrop-art { display: none; position: absolute; inset: -80px; width: calc(100% + 160px); height: calc(100% + 160px); filter: blur(50px); }
+:root[data-design="art"] .app > .backdrop .backdrop-art, .backdrop[data-design="art"] .backdrop-art { display: block; }
+/* Dims the cover so text stays readable, even on a white one */
+:root[data-design="art"] .app > .backdrop::after, .backdrop[data-design="art"]::after { content: ""; position: absolute; inset: 0; background: var(--bg); opacity: 0.7; }
+:root[data-theme="light"][data-design="art"] .app > .backdrop::after, :root[data-theme="light"] .backdrop[data-design="art"]::after { opacity: 0.84; }
 .sidebar { display: flex; flex-direction: column; min-height: 0; padding: 24px 16px 16px; border-right: 1px solid var(--line); }
 .wordmark { padding: 0 12px; font-size: 1.5rem; font-weight: 800; letter-spacing: -0.03em; color: var(--strong); }
 .search { position: relative; margin: 20px 0 4px; }
@@ -138,6 +206,7 @@ input[type="checkbox"]:checked::after { transform: translateX(16px); }
 .nav-item img, .nav-item .no-art { width: 34px; height: 34px; border-radius: 7px; }
 .nav-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-item small { display: block; font-size: 0.8125rem; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.nav-item[aria-current="page"] small { color: var(--text); }
 .log-out { margin-top: 8px; color: var(--muted); }
 img, .no-art { object-fit: cover; background: var(--glass-2); flex-shrink: 0; }
 
@@ -271,6 +340,22 @@ img, .no-art { object-fit: cover; background: var(--glass-2); flex-shrink: 0; }
 label.setting { cursor: pointer; }
 .setting small { display: block; font-size: 0.875rem; color: var(--muted); }
 .setting select { width: auto; }
+.swatches { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.swatch { appearance: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--swatch); cursor: pointer; }
+.swatch:checked, .swatch.chosen { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--strong); }
+#custom-tint { background: conic-gradient(#e5484d, #f5a524, #46a758, #0091ff, #8e4ec6, #e5484d); overflow: hidden; }
+#custom-tint::-webkit-color-swatch-wrapper { padding: 0; }
+#custom-tint::-webkit-color-swatch, #custom-tint::-moz-color-swatch { border: 0; }
+#custom-tint:not(.chosen)::-webkit-color-swatch { opacity: 0; }
+#custom-tint:not(.chosen)::-moz-color-swatch { opacity: 0; }
+.designs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 10px 0; }
+.design { position: relative; font-size: 0.9375rem; cursor: pointer; }
+.design input { position: absolute; opacity: 0; }
+.design-preview { display: block; position: relative; isolation: isolate; height: 92px; margin-bottom: 6px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; }
+.design-preview .backdrop { inset: 0 auto auto 0; width: 600%; height: 600%; transform: scale(calc(1 / 6)); transform-origin: 0 0; }
+.design-preview .backdrop:is([data-design="strings"], [data-design="vinyl"]) { width: 300%; height: 300%; transform: scale(calc(1 / 3)); }
+.design input:checked + .design-preview { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--strong); }
+.design input:focus-visible + .design-preview { outline: 2px solid var(--link); outline-offset: 5px; }
 .text-button { border: 0; background: none; color: var(--muted); padding: 8px 0; font-weight: 600; }
 .text-button:hover { color: var(--strong); }
 .shortcuts { margin-top: 20px; font-size: 0.875rem; color: var(--muted); }

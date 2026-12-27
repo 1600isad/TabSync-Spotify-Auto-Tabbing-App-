@@ -57,5 +57,6 @@ def get_currently_playing(sp):
         "artist": item["artists"][0]["name"],
         "album": item["album"]["name"],
         "album_art": images[0]["url"] if images else None,
-        "is_playing": result["is_playing"],
+        "is_playing": bool(result.get("is_playing")),
+        "remaining_ms": max(0, (item.get("duration_ms") or 0) - (result.get("progress_ms") or 0)),
     }

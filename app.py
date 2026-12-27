@@ -6,12 +6,14 @@ from flask import (
     Flask, render_template, redirect, request,
     session, jsonify, url_for
 )
+from itsdangerous import BadSignature, URLSafeSerializer
 from spotipy.exceptions import SpotifyException
 
+import songsterr
 from config import FLASK_SECRET_KEY, IS_HOSTED
 from spotify_client import get_auth_manager, get_spotify_client, get_currently_playing
-from tab_scraper import get_tab_url, get_chords
-from ai_assistant import get_difficulty, tone, get_practice_tips, chat_about_tab
+import ai_assistant
+from tab_links import clean_title, get_tab_url
 
 # Static files sit in public/ because Vercel serves that folder from its CDN
 app = Flask(__name__, static_folder="public/static", static_url_path="/static")
@@ -31,7 +33,17 @@ def index():
     """Home page — show the app if logged in, otherwise show login page."""
     if "token_info" not in session:
         return render_template("login.html")
-    return render_template("index.html")
+    return render_template(
+        "index.html",
+        songsterr_available=songsterr.AVAILABLE,
+        songsterr_connected=read_songsterr_token() is not None,
+    )
+
+
+@app.route("/waiting")
+def waiting():
+    """Placeholder shown in the tab window until a song starts."""
+    return render_template("waiting.html")
 
 
 @app.route("/login")
@@ -60,7 +72,67 @@ def callback():
 @app.route("/logout")
 def logout():
     session.clear()
-    return redirect(url_for("index"))
+    response = redirect(url_for("index"))
+    response.delete_cookie(SONGSTERR_COOKIE)
+    return response
+
+
+# ─── Songsterr account (optional) ───────────────────────────────────────────
+
+# Kept out of the main session because the two logins together can outgrow one cookie
+SONGSTERR_COOKIE = "songsterr"
+_songsterr_signer = URLSafeSerializer(FLASK_SECRET_KEY, salt="songsterr-token")
+
+
+def read_songsterr_token():
+    try:
+        return _songsterr_signer.loads(request.cookies.get(SONGSTERR_COOKIE, ""))
+    except BadSignature:
+        return None
+
+
+def save_songsterr_token(response, token):
+    response.set_cookie(
+        SONGSTERR_COOKIE, _songsterr_signer.dumps(token), max_age=60 * 60 * 24 * 90,
+        secure=IS_HOSTED, httponly=True, samesite="Lax",
+    )
+    return response
+
+
+@app.route("/songsterr/client.json")
+def songsterr_client():
+    """Public details about this app, which Songsterr reads during sign-in."""
+    return jsonify(songsterr.client_metadata())
+
+
+@app.route("/songsterr/connect")
+def songsterr_connect():
+    if "token_info" not in session or not songsterr.AVAILABLE:
+        return redirect(url_for("index"))
+    url, session["songsterr_pending"] = songsterr.start_sign_in()
+    return redirect(url)
+
+
+@app.route("/songsterr/callback")
+def songsterr_callback():
+    pending = session.pop("songsterr_pending", None)
+    code = request.args.get("code")
+    if (not pending or not code or request.args.get("state") != pending["state"]
+            or request.args.get("iss", songsterr.ISSUER) != songsterr.ISSUER):
+        return redirect(url_for("index", songsterr="failed"))
+    try:
+        token = songsterr.finish_sign_in(code, pending["verifier"])
+    except Exception as e:
+        print(f"[Songsterr] Sign-in failed: {e}")
+        return redirect(url_for("index", songsterr="failed"))
+    return save_songsterr_token(redirect(url_for("index", songsterr="connected")), token)
+
+
+@app.route("/songsterr/disconnect", methods=["POST"])
+def songsterr_disconnect():
+    response = jsonify({"ok": True})
+    response.delete_cookie(SONGSTERR_COOKIE)
+    return response
 
 
 # ─── Helper ─────────────────────────────────────────────────────────────────
@@ -101,7 +173,7 @@ def login_required(view):
 
 @app.route("/api/now-playing")
 def now_playing():
-    """Returns the current Spotify track. Chords load separately so this stays fast."""
+    """Returns the current Spotify track. AI answers load separately so this stays fast."""
     try:
         token_info = get_valid_token()
         if not token_info:
@@ -133,47 +205,42 @@ def song_args(source):
     return title[:300], artist[:300]
 
 
-@app.route("/api/chords")
+@app.route("/api/tab")
 @login_required
-def chords():
-    """AI chord chart for a song (slow the first time, then cached)."""
+def tab():
+    """Exact Songsterr link for a song, for users who connected Songsterr."""
     song = song_args(request.args)
     if not song:
         return jsonify({"error": "bad_request"}), 400
-    result = get_chords(*song)
-    if not result:
-        return jsonify({"error": "ai_unavailable"}), 502
-    return jsonify({"content": result})
+    token = read_songsterr_token()
+    if not token:
+        return jsonify({"url": None, "connected": False})
+
+    try:
+        fresh = songsterr.fresh_token(token)
+        url = songsterr.find_tab(fresh["access"], clean_title(song[0]), song[1])
+    except songsterr.SignInExpired as e:
+        print(f"[Songsterr] Signed out: {e}")
+        response = jsonify({"url": None, "connected": False})
+        response.delete_cookie(SONGSTERR_COOKIE)
+        return response
+    except Exception as e:
+        print(f"[Songsterr] Lookup failed: {e}")
+        return jsonify({"error": "songsterr_unavailable"}), 502
+
+    response = jsonify({"url": url, "connected": True})
+    return save_songsterr_token(response, fresh) if fresh is not token else response
 
 
-def ai_response(result):
-    if not result:
-        return jsonify({"error": "ai_unavailable"}), 502
-    return jsonify({"result": result})
-
-
-AI_TOOLS = {"difficulty": get_difficulty, "simplify": tone, "tips": get_practice_tips}
-
-
-@app.route("/api/ai/<tool>", methods=["POST"])
+@app.route("/api/ask", methods=["POST"])
 @login_required
-def ai_tool(tool):
-    if tool not in AI_TOOLS:
-        return jsonify({"error": "not_found"}), 404
+def ask():
+    """One endpoint for every AI feature: a ready-made tool, or a typed question."""
     data = request.get_json()
     song = song_args(data)
-    if not song:
-        return jsonify({"error": "bad_request"}), 400
-    return ai_response(AI_TOOLS[tool](str(data.get("tab") or ""), *song))
-
-
-@app.route("/api/ai/chat", methods=["POST"])
-@login_required
-def ai_chat():
-    data = request.get_json()
-    song = song_args(data)
+    tool = data.get("tool") or None
     message = str(data.get("message") or "")[:2000]
-    if not song or not message:
+    if not song or (tool not in ai_assistant.PROMPTS if tool else not message):
         return jsonify({"error": "bad_request"}), 400
 
     # Only pass on real chat turns, never a client-supplied system prompt
@@ -182,7 +249,15 @@ def ai_chat():
         for m in (data.get("history") or [])[-8:]
         if isinstance(m, dict) and m.get("role") in ("user", "assistant")
     ]
-    return ai_response(chat_about_tab(str(data.get("tab") or ""), *song, message, history))
+    try:
+        return jsonify(ai_assistant.ask(
+            clean_title(song[0]), song[1], tool, message,
+            notes=str(data.get("notes") or "")[:2000],
+            history=history,
+            previous_id=str(data.get("previous_id") or "")[:300] or None,
+        ))
+    except ai_assistant.AiError as e:
+        return jsonify({"error": f"ai_{e.code}"}), 502
 
 
 # ─── Run ─────────────────────────────────────────────────────────────────────

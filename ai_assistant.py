@@ -1,91 +1,81 @@
 # Spotify guitar tab assistant with AI features by Isaac Acuna
-# This file contains the AI-related functions that call OpenAI's API.
+# Uses Gemini (which can search the web) when GEMINI_API_KEY is set, otherwise OpenAI.
 
-from openai import OpenAI # Open ai API used for chatbot and ai features
- #returns an instance of the OpenAI client, which is used to make API calls to OpenAI's services.
+from openai import OpenAI
+
+import gemini
+from config import GEMINI_API_KEY, OPENAI_API_KEY
 
 
-def _call_gpt(system_prompt, user_prompt, max_tokens=400):
-    """Base helper for calling GPT-4o-mini."""
-    try:
-        from config import OPENAI_API_KEY
-        client = OpenAI(api_key=OPENAI_API_KEY)
-        response = client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user",   "content": user_prompt},
-            ],
-            max_tokens=max_tokens,
-        )
-        return response.choices[0].message.content.strip()
-    except Exception as e:
-        print(f"[AI] Error: {e} lol gotta fix something bum haha")
-        return None
+class AiError(Exception):
+    """code is one of: not_set_up, limit, unavailable"""
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
 
-#retrieves difficulty for tabbed songs
-def get_difficulty(tab_content, title, artist):
-    """Returns a difficulty rating and short explanation."""
 
-    #prompt for the ai haha
-    system = (
-        "You are a guitar teacher. Given a guitar tab or chord chart, "
-        "rate its difficulty (Beginner / Intermediate / Advanced / Expert / Virtuoso GOD) and give "
-        "a 2-sentence explanation. Be concise and friendly as well as give how many years of guitar playing is usually needed to play the song."
-    )
-    user = f"Song: {title} by {artist}\n\nTab:\n{tab_content[:2000]}" 
-    return _call_gpt(system, user, max_tokens=400)
+SYSTEM = (
+    "You are a guitar teacher helping someone play along to a song. "
+    "Be concise and friendly. Write plain text only: no markdown, no asterisks, no tables. "
+    "Never include lyrics. If sources disagree or you aren't sure, say so instead of guessing."
+)
 
-#------------------------------------------------------------------     
-def tone(tab_content, title, artist):
-    """Returns a list of gear used by the guitarist for the song."""
-    system = (
-        "You are a guitar teacher and tone expert. Given a guitar tab or chord chart, "
-        "create a rig rundown of the gear and settings needed to achieve the tone of the original recording. "
-        "Make sure you give accurate information regarding the original guitarist and what gear they use. "
-        "Keep it helpful and informative."
-    )
-    user = f"Song: {title} by {artist}\n\nOriginal tab:\n{tab_content[:2000]}"
-    return _call_gpt(system, user, max_tokens=400)
+PROMPTS = {
+    "chords": (
+        "Find the guitar chords and tuning for this song. Check more than one source. Start with "
+        "these lines: Key, Tuning (low to high), Capo, Tempo. Then give the chord progression for "
+        "each section, and finish with the shape of each chord like this: G  320003. "
+        "If it's played on a 7-string or has several common tunings, say so."
+    ),
+    "difficulty": (
+        "Rate how hard this song is on guitar: Beginner, Intermediate, Advanced, Expert or "
+        "Virtuoso GOD. Explain why in 2 sentences, and say roughly how many years of playing it takes."
+    ),
+    "tone": (
+        "Give a rig rundown for this recording: the guitarist, the guitar, amp and pedals they used, "
+        "and settings that get close to that tone with ordinary gear."
+    ),
+    "tips": (
+        "Give exactly 3 specific practice tips for this song as a numbered list. "
+        "Name the techniques to work on, like pinch harmonics or sweep picking."
+    ),
+}
 
-#------------------------------------------------------------------
-def get_practice_tips(tab_content, title, artist):
-    """Returns 3 specific practice tips for the song."""
-    system = (
-        "You are a guitar teacher. Given a guitar tab, provide exactly 3 "
-        "specific, actionable practice tips for this song. "
-        "Format as a numbered list. Be concise and include different techniques to work on eg pinch harmonics or sweep picking or whatever."
-    )
-    user = f"Song: {title} by {artist}\n\nTab:\n{tab_content[:2000]}"
-    return _call_gpt(system, user, max_tokens=400)
 
-#------------------------------------------------------------------
-def chat_about_tab(tab_content, title, artist, user_question, history=None):
+def ask(title, artist, tool=None, message="", notes="", history=None, previous_id=None):
     """
-    Answers a freeform question about the tab.
-    history: list of {"role": "user"/"assistant", "content": "..."} dicts
+    Answers a tool request or a typed question about a song.
+    Returns { text, sources, suggestions, searched, id }. Raises AiError.
     """
-    system = (
-        f"You are a helpful guitar teacher assistant. The user is looking at "
-        f"the guitar tab for '{title}' by {artist}. "
-        f"Answer questions about the tab, chords, technique, or music theory. "
-        f"Be concise and friendly.\n\nTab content:\n{tab_content[:1500]}"
-    )
+    prompt = f"Song: {title} by {artist}\n"
+    if notes:
+        prompt += f"My own notes on it: {notes}\n"
+    prompt += "\n" + (PROMPTS[tool] if tool else message)
 
-    messages = [{"role": "system", "content": system}]
-    if history:
-        messages.extend(history)
-    messages.append({"role": "user", "content": user_question})
+    if GEMINI_API_KEY:
+        try:
+            return gemini.ask(SYSTEM, prompt, previous_id)
+        except gemini.GeminiError as e:
+            raise AiError("limit" if e.status == 429 else "unavailable") from e
+        except Exception as e:
+            print(f"[AI] Gemini error: {e}")
+            raise AiError("unavailable") from e
+    if OPENAI_API_KEY:
+        return _ask_openai(prompt, history or [])
+    raise AiError("not_set_up")
 
+
+def _ask_openai(prompt, history):
     try:
-        from config import OPENAI_API_KEY
-        client = OpenAI(api_key=OPENAI_API_KEY)
-        response = client.chat.completions.create(
+        response = OpenAI(api_key=OPENAI_API_KEY, timeout=50).chat.completions.create(
             model="gpt-4o-mini",
-            messages=messages,
+            messages=[{"role": "system", "content": SYSTEM}, *history, {"role": "user", "content": prompt}],
             max_tokens=1000,
         )
-        return response.choices[0].message.content.strip()
+        text = (response.choices[0].message.content or "").strip()
     except Exception as e:
-        print(f"[AI] Chat error: {e}")
-        return None
+        print(f"[AI] OpenAI error: {e}")
+        raise AiError("limit" if getattr(e, "status_code", None) == 429 else "unavailable") from e
+    if not text:
+        raise AiError("unavailable")
+    return {"text": text, "sources": [], "suggestions": "", "searched": False, "id": None}

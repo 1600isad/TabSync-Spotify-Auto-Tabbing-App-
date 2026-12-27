@@ -1,0 +1,7 @@
+{# An open E major chord #}
+<svg class="fretboard" viewBox="0 0 1200 260" preserveAspectRatio="xMinYMid slice" aria-hidden="true">
+  <g class="frets">{% for x in range(60, 1200, 120) %}<path d="M{{ x }} 0V260"/>{% endfor %}</g>
+  <g class="inlays">{% for x in (360, 600, 840, 1080) %}<circle cx="{{ x }}" cy="130" r="13"/>{% endfor %}</g>
+  <g class="strings">{% for y in (20, 64, 108, 152, 196, 240) %}<path d="M0 {{ y }}H1200" stroke-width="{{ 1.5 + loop.index0 * 0.7 }}"/>{% endfor %}</g>
+  <g class="fingers"><circle cx="240" cy="196" r="17"/><circle cx="240" cy="152" r="17"/><circle cx="120" cy="108" r="17"/></g>
+</svg>

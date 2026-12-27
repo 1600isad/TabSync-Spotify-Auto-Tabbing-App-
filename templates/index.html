@@ -12,10 +12,16 @@
   <!-- Header -->
   <header class="header">
     <div class="header-logo">TabSync</div>
-    <a href="/logout" class="btn-logout">Logout</a>
-   
-    
+    <div class="header-actions">
+      <label class="toggle-label">
+        <input type="checkbox" id="auto-open-toggle"/>
+        <span>Auto-open tabs</span>
+      </label>
+      <a href="/logout" class="btn-logout">Logout</a>
+    </div>
   </header>
+
+  <div id="notice" class="notice hidden"></div>
 
   <!-- Main Layout -->
   <main class="app-layout">
@@ -60,38 +66,20 @@
         <p>Tabs will appear here automatically</p>
       </div>
 
-      <div id="tab-loading" class="tab-loading hidden">
-        <div class="spinner"></div>
-        <p>Fetching tab...</p>
-      </div>
-
       <div id="tab-content" class="hidden">
         <div class="tab-header">
-          
-          <label class="toggle-label">
-            <span>Auto-open tabs</span>
-              <input type="checkbox" id="auto-open-toggle" />
-            <span class="toggle-switch"></span>
-          </label>
-
-
-          <span id="tab-type-badge" class="tab-badge"></span>
-          <a id="tab-source-link" href="#" target="_blank" class="tab-source-link">View on Songsterr ↗</a>
-
-
+          <span class="tab-badge">AI Chord Chart</span>
+          <a id="tab-source-link" href="#" target="tabsync-songsterr" class="tab-source-link">Finding tab...</a>
         </div>
-
-        <div id="tab-text" class="tab-text"></div>
-        <span id="tab-artist" class="tab-artist"></span>
-        <span id="tab-title" class="tab-title"></span>
-      </div>
-
+        <div id="tab-loading" class="tab-loading">
+          <div class="spinner"></div>
+          <p>Writing chord chart...</p>
+        </div>
+        <div id="tab-error" class="tab-error hidden">
+          <p id="tab-error-text"></p>
+          <button class="btn-ai" onclick="loadChords(currentTrack)">Try again</button>
+        </div>
         <pre id="tab-text" class="tab-text"></pre>
-      </div>
-
-      <div id="tab-not-found" class="tab-not-found hidden">
-        <p>No tab found for this song.</p>
-        <p class="tab-not-found-sub">Try searching on <a href="https://www.songsterr.com" target="_blank">Songsterr</a> manually.</p>
       </div>
     </section>
 

@@ -1,68 +1,89 @@
-import requests
+import re
 import urllib.parse
 
-HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/122.0.0.0 Safari/537.36"
-    ),
-    "Accept": "application/json",
-    "Accept-Language": "en-US,en;q=0.9",
-}
+import requests
 
-# Simple in-memory cache so we don't re-fetch the same song every 8 seconds
-_cache = {}
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TabSync)", "Accept": "application/json"}
+
+# Simple in-memory caches so we don't look the same song up twice.
+# Only successes are stored, so a failed lookup gets retried next time.
+_link_cache = {}
+_chord_cache = {}
+MAX_CACHE = 500
+
+
+def _remember(cache, key, value):
+    if len(cache) >= MAX_CACHE:
+        cache.pop(next(iter(cache)), None)  # drop the oldest
+    cache[key] = value
+
+
+def clean_title(title):
+    """'One - Remastered 2021' or 'One (feat. X)' → 'One', so searches actually match."""
+    extra = r"(?:remaster|live|feat\.|ft\.|with |mono|stereo|deluxe|bonus|radio edit|single version|album version)"
+    cleaned = re.sub(rf"\s*[(\[][^)\]]*\b{extra}[^)\]]*[)\]]", "", title, flags=re.I)
+    cleaned = re.sub(rf"\s+-\s+[^-]*\b{extra}.*$", "", cleaned, flags=re.I)
+    return cleaned.strip() or title
+
+
+def _normalize(text):
+    return re.sub(r"[^\w]+", " ", text.lower().replace("&", "and").replace("'", "")).strip()
+
+
+def _artist_name(song):
+    artist = song.get("artist") or ""
+    return artist.get("name", "") if isinstance(artist, dict) else artist
+
+
+def pick_song(results, title, artist):
+    """Best result by the right artist: exact title first, then a partial title."""
+    want_title, want_artist = _normalize(title), _normalize(artist)
+    partial = None
+    for song in results:
+        s_title, s_artist = _normalize(song.get("title", "")), _normalize(_artist_name(song))
+        same_artist = s_artist and (s_artist in want_artist or want_artist in s_artist)
+        if not same_artist or not s_title:
+            continue
+        if s_title == want_title:
+            return song
+        if partial is None and want_title and want_title in s_title:
+            partial = song
+    return partial
 
 
 def search_songsterr(title, artist):
-    """Try multiple Songsterr endpoints until one works."""
-    print(f"[Scraper] Searching Songsterr for: {title} - {artist}")
+    """Songsterr's own site search. It's undocumented, so any failure just means no match."""
+    try:
+        r = requests.get(
+            "https://www.songsterr.com/api/songs",
+            params={"pattern": f"{title} {artist}"},
+            headers=HEADERS,
+            timeout=6,
+        )
+        r.raise_for_status()
+        return pick_song(r.json(), title, artist)
+    except Exception as e:
+        print(f"[Scraper] Songsterr search failed: {e}")
+        return None
 
-    attempts = [
-        # Endpoint 1: pattern search with just title
-        f"https://www.songsterr.com/a/ra/songs.json?pattern={urllib.parse.quote(title)}",
-        # Endpoint 2: pattern search with title + artist
-        f"https://www.songsterr.com/a/ra/songs.json?pattern={urllib.parse.quote(title + ' ' + artist)}",
-        # Endpoint 3: artist-specific search
-        f"https://www.songsterr.com/a/ra/songs.json?pattern={urllib.parse.quote(artist)}",
-    ]
 
-    for url in attempts:
-        try:
-            r = requests.get(url, headers=HEADERS, timeout=8)
-            print(f"[Scraper] Requesting: {url} → Status: {r.status_code}")
-            if r.status_code != 200:
-                continue
+def get_tab_link(title, artist):
+    """Returns { url, direct }. Falls back to the search page if there's no match."""
+    title = clean_title(title)
+    key = f"{title}::{artist}".lower()
+    if key in _link_cache:
+        return _link_cache[key]
 
-            results = r.json()
-            print(f"[Scraper] Raw results: {results[:2]}") 
-            if not results:
-                continue
+    song = search_songsterr(title, artist)
+    song_id = song and (song.get("songId") or song.get("id"))
+    if not song_id:
+        query = urllib.parse.quote(f"{title} {artist}")
+        return {"url": f"https://www.songsterr.com/?pattern={query}", "direct": False}
 
-            # Look for a title + artist match
-            title_lower  = title.lower()
-            artist_lower = artist.lower()
-
-            for song in results[:10]:
-                s_title  = song.get("title", "").lower()
-                s_artist = song.get("artist", {}).get("name", "").lower()
-                if title_lower in s_title and (artist_lower in s_artist or s_artist in artist_lower):
-                    print(f"[Scraper] ✓ Found match: '{s_title}' by {s_artist} → {url}")
-                    return song
-
-            # Looser match — just title
-            for song in results[:5]:
-                s_title = song.get("title", "").lower()
-                if title_lower in s_title:
-                    print(f"[Scraper] ✓ Found title match: '{s_title}' by {s_artist} → {url}")
-                    return song
-
-        except Exception as e:
-            print(f"[Scraper] Songsterr attempt failed: {e}")
-            continue
-    print(f"[Scraper] No Songsterr match found for: {title} - {artist}")
-    return None
+    slug = re.sub(r"[^a-z0-9]+", "-", f"{_artist_name(song)} {song['title']}".lower()).strip("-")
+    link = {"url": f"https://www.songsterr.com/a/wsa/{slug}-tab-s{song_id}", "direct": True}
+    _remember(_link_cache, key, link)
+    return link
 
 
 def get_chords_from_ai(title, artist):
@@ -98,40 +119,13 @@ def get_chords_from_ai(title, artist):
         return None
 
 
-def get_tab(title, artist):
-    """
-    Main entry. Uses cache to avoid redundant calls on the same song.
-    Returns { content, type, url } or None.
-    """
-    cache_key = f"{title}::{artist}".lower()
-
-    # Return cached result if we already looked this up
-    if cache_key in _cache:
-        print(f"[Scraper] Using cache for: {title} - {artist}")
-        return _cache[cache_key]
-
-    result = _fetch_tab(title, artist)
-    _cache[cache_key] = result
-    return result
-
-
-def _fetch_tab(title, artist):
-    query = urllib.parse.quote(f"{title} {artist}")
-    songsterr_url = f"https://www.songsterr.com/?pattern={query}"
-
-    content = (
-        f"  {title} — {artist}\n"
-        f"{'─' * 50}\n\n"
-        f"▶  Search on Songsterr:\n"
-        f"   {songsterr_url}\n\n"
-        f"{'─' * 50}\n"
-        f"  AI Chord Chart\n"
-        f"{'─' * 50}\n\n")
-
-    
-
-    chords = get_chords_from_ai(title, artist)
-    content += chords if chords else "⚠  Add OpenAI billing at platform.openai.com to enable AI chord charts."
-
-    return {"content": content, "type": "Chords", "url": songsterr_url}
-
+def get_chords(title, artist):
+    """AI chord chart, cached per song. Returns None if OpenAI fails."""
+    title = clean_title(title)
+    key = f"{title}::{artist}".lower()
+    if key not in _chord_cache:
+        chords = get_chords_from_ai(title, artist)
+        if not chords:
+            return None
+        _remember(_chord_cache, key, chords)
+    return _chord_cache[key]

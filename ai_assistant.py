@@ -61,8 +61,6 @@ def get_practice_tips(tab_content, title, artist):
 
 #------------------------------------------------------------------
 def chat_about_tab(tab_content, title, artist, user_question, history=None):
-    from config import OPENAI_API_KEY
-    client = OpenAI(api_key=OPENAI_API_KEY)
     """
     Answers a freeform question about the tab.
     history: list of {"role": "user"/"assistant", "content": "..."} dicts
@@ -80,6 +78,8 @@ def chat_about_tab(tab_content, title, artist, user_question, history=None):
     messages.append({"role": "user", "content": user_question})
 
     try:
+        from config import OPENAI_API_KEY
+        client = OpenAI(api_key=OPENAI_API_KEY)
         response = client.chat.completions.create(
             model="gpt-4o-mini",
             messages=messages,
@@ -88,4 +88,4 @@ def chat_about_tab(tab_content, title, artist, user_question, history=None):
         return response.choices[0].message.content.strip()
     except Exception as e:
         print(f"[AI] Chat error: {e}")
-        return "Sorry, I couldn't process that. Try again!"
+        return None

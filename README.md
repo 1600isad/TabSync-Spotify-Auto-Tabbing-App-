@@ -47,7 +47,7 @@ Then fill in your keys:
 **Spotify API:**
 1. Go to https://developer.spotify.com/dashboard
 2. Create a new app
-3. Add `http://localhost:5000/callback` as a Redirect URI
+3. Add `http://127.0.0.1:5000/callback` as a Redirect URI
 4. Copy your Client ID and Client Secret into `.env`
 
 **OpenAI API:**
@@ -59,7 +59,20 @@ Then fill in your keys:
 python app.py
 ```
 
-Open http://localhost:5000 in your browser, log in with Spotify, and play a song!
+Open http://127.0.0.1:5000 in your browser, log in with Spotify, and play a song!
+
+## Deploy (Vercel)
+
+1. Import this repo at https://vercel.com/new. It detects Flask, so no build settings are needed.
+2. Add these environment variables: `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `OPENAI_API_KEY`, `FLASK_SECRET_KEY` (any long random string), and `SPOTIFY_REDIRECT_URI` set to `https://YOUR-APP.vercel.app/callback`.
+3. Add that same callback URL as a Redirect URI in the Spotify developer dashboard, then redeploy.
+
+The `Procfile` also works on Railway or Render.
+
+## Tests
+```bash
+pip install pytest && pytest
+```
 
 ## Project Structure
 
@@ -67,13 +80,13 @@ Open http://localhost:5000 in your browser, log in with Spotify, and play a song
 spotify-tab-app/
 ├── app.py              # Flask routes
 ├── spotify_client.py   # Spotify auth + now playing
-├── tab_scraper.py      # Ultimate Guitar scraping
+├── tab_scraper.py      # Songsterr links + AI chord charts
 ├── ai_assistant.py     # OpenAI features
 ├── config.py           # Environment config
 ├── templates/
 │   ├── index.html      # Main app UI
 │   └── login.html      # Login page
-├── static/
+├── public/static/
 │   ├── css/style.css
 │   └── js/main.js
 ├── requirements.txt
@@ -81,9 +94,9 @@ spotify-tab-app/
 ```
 
 ## Features
-Auto-detects currently playing Spotify song (polls every 8 seconds)
-Fetches top-rated tab from Ultimate Guitar automatically
+Auto-detects currently playing Spotify song (polls every 5 seconds)
+Links to the matching Songsterr tab, or a Songsterr search if there is no match
 AI difficulty rating
-AI chord simplifier for beginners
+AI chord chart and tone breakdown
 AI practice tips
 Chat with AI about the tab
